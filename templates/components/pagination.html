@@ -1,0 +1,41 @@
+{% if page_obj and page_obj.paginator.num_pages > 1 %}
+    <div class="pagination">
+        <div class="pagination-info">
+            Показано {{ page_obj.start_index }}–{{ page_obj.end_index }} из {{ page_obj.paginator.count }}
+        </div>
+        <div class="pagination-controls">
+            {% with query_params|urlencode as qs %}
+                {% if page_obj.has_previous %}
+                    <a class="btn btn-secondary btn-xs" href="?{% if qs %}{{ qs }}&{% endif %}page={{ page_obj.previous_page_number }}">Назад</a>
+                {% else %}
+                    <span class="btn btn-secondary btn-xs is-disabled">Назад</span>
+                {% endif %}
+                {% for page in page_numbers %}
+                    {% if page %}
+                        <a class="btn btn-xs {% if page == page_obj.number %}{% else %}btn-secondary{% endif %}" href="?{% if qs %}{{ qs }}&{% endif %}page={{ page }}">{{ page }}</a>
+                    {% else %}
+                        <span class="pagination-ellipsis">…</span>
+                    {% endif %}
+                {% endfor %}
+                {% if page_obj.has_next %}
+                    <a class="btn btn-secondary btn-xs" href="?{% if qs %}{{ qs }}&{% endif %}page={{ page_obj.next_page_number }}">Вперед</a>
+                {% else %}
+                    <span class="btn btn-secondary btn-xs is-disabled">Вперед</span>
+                {% endif %}
+            {% endwith %}
+        </div>
+        <form method="get" class="pagination-size">
+            {% for key, value in query_params.items %}
+                {% if key != 'page_size' %}
+                    <input type="hidden" name="{{ key }}" value="{{ value }}">
+                {% endif %}
+            {% endfor %}
+            <label>На странице</label>
+            <select name="page_size" onchange="this.form.submit()">
+                {% for size in page_sizes %}
+                    <option value="{{ size }}" {% if size == page_size %}selected{% endif %}>{{ size }}</option>
+                {% endfor %}
+            </select>
+        </form>
+    </div>
+{% endif %}

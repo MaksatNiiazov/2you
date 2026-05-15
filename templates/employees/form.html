@@ -1,0 +1,32 @@
+﻿{% extends "base.html" %}
+{% block title %}Сотрудник{% endblock %}
+{% block page_title %}{% if mode == "create" %}Создать сотрудника{% else %}Редактировать сотрудника{% endif %}{% endblock %}
+{% block page_subtitle %}Личные данные, роль и доступы{% endblock %}
+
+{% block content %}
+<div class="card">
+    <form method="post" class="form">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+            <div class="messages">
+                {% for error in form.non_field_errors %}
+                    <div class="message error">{{ error }}</div>
+                {% endfor %}
+            </div>
+        {% endif %}
+        {% for field in form %}
+            <div class="field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.help_text %}
+                    <div class="help-text">{{ field.help_text }}</div>
+                {% endif %}
+                {% for error in field.errors %}
+                    <div class="message error">{{ error }}</div>
+                {% endfor %}
+            </div>
+        {% endfor %}
+        <button class="btn" type="submit">Сохранить</button>
+    </form>
+</div>
+{% endblock %}

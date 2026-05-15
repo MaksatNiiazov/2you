@@ -1,0 +1,45 @@
+﻿{% extends "base.html" %}
+{% block title %}Сессии инвентаризации{% endblock %}
+{% block page_title %}Сессии инвентаризации{% endblock %}
+{% block page_subtitle %}{{ store.name }}{% endblock %}
+
+{% block content %}
+{% if can_start %}
+<div class="card">
+    <form method="post" action="{% url 'inventory:start' store.id %}" class="form-inline">
+        {% csrf_token %}
+        <button class="btn" type="submit">Начать новую сессию</button>
+    </form>
+</div>
+{% endif %}
+
+<div class="card">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Статус</th>
+                <th>Создал</th>
+                <th>Дата</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for session in sessions %}
+                <tr>
+                    <td>{{ session.id }}</td>
+                    <td><span class="badge">{{ session.status }}</span></td>
+                    <td>{{ session.created_by }}</td>
+                    <td>{{ session.created_at }}</td>
+                    <td>
+                        <a class="btn btn-secondary btn-xs" href="{% url 'inventory:detail' store.id session.id %}">Открыть</a>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="5">Сессий нет.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}
+</div>
+{% endblock %}

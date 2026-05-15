@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block title %}Главная{% endblock %}
+{% block page_title %}Главная{% endblock %}
+{% block page_subtitle %}Быстрый доступ к ключевым модулям{% endblock %}
+
+{% block content %}
+{% if show_sales or show_stock or show_cashdesk %}
+<div class="home-kpi-grid mb-18">
+    {% if show_sales %}
+        <div class="card home-kpi">
+            <div class="stat-label">Продажи сегодня</div>
+            <div class="stat-value">{{ today_sales_total }}</div>
+            <div class="help-text">Чеков: {{ today_sales_count }}</div>
+        </div>
+    {% endif %}
+    {% if show_cashdesk %}
+        <div class="card home-kpi">
+            <div class="stat-label">Касса сейчас</div>
+            <div class="stat-value">{% if cashdesk_open_count > 0 %}Открыта{% else %}Закрыта{% endif %}</div>
+            <div class="help-text">Открыто: {{ cashdesk_open_count }} из {{ cashdesk_total }}</div>
+        </div>
+    {% endif %}
+    {% if show_stock %}
+        <div class="card home-kpi">
+            <div class="stat-label">Низкие остатки</div>
+            <div class="stat-value">{{ low_stock_count }}</div>
+            <div class="help-text">Порог: {{ low_stock_threshold }} шт.</div>
+        </div>
+    {% endif %}
+</div>
+{% endif %}
+
+{% if show_stock %}
+<div class="card mb-18 home-alerts-card">
+    <div class="card-header">
+        <div>
+            <h3>Низкие остатки</h3>
+            <div class="help-text">Порог: {{ low_stock_threshold }} шт.</div>
+        </div>
+        {% if nav.warehouse and active_store %}
+            <a class="btn btn-secondary" href="{% url 'warehouse:home' active_store.id %}">Открыть склад</a>
+        {% endif %}
+    </div>
+    <div class="alert-list">
+        {% for item in low_stock_items %}
+            <div class="alert-row">
+                <div>
+                    <div class="alert-title">{{ item.product.name }} — {{ item.color.name }} / {{ item.size.name }}</div>
+                    <div class="help-text">{{ item.store.name }}</div>
+                </div>
+                {% if item.on_hand_qty == 0 %}
+                    <span class="badge danger">{{ item.on_hand_qty }}</span>
+                {% else %}
+                    <span class="badge warning">{{ item.on_hand_qty }}</span>
+                {% endif %}
+            </div>
+        {% empty %}
+            <div class="help-text">Низких остатков нет.</div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<div class="home-hub">
+    <div class="home-hub-groups">
+        <section class="home-group">
+            <div class="home-group-title">Операции</div>
+            <div class="home-list">
+                {% if nav.pos and active_store %}
+                    <a class="home-row" href="{% url 'pos:home' active_store.id %}">
+                        <span class="home-row-main">
+                            <span class="home-row-head">
+                                <span class="home-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="6" width="17" height="12" rx="2.5" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.3" stroke="currentColor" stroke-width="1.8"/></svg>
+                                </span>
+                                <strong>Касса (POS)</strong>
+                            </span>
+                            <span class="help-text">Продажи, возвраты и работа кассира.</span>
+                        </span>
+                        <span class="home-row-action">Открыть</span>
+                    </a>
+                {% endif %}
+                {% if nav.warehouse and active_store %}
+                    <a class="home-row" href="{% url 'warehouse:home' active_store.id %}">
+                        <span class="home-row-main">
+                            <span class="home-row-head">
+                                <span class="home-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><path d="M4 8l8-4 8 4-8 4-8-4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 8v8l8 4 8-4V8" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                                </span>
+                                <strong>Склад</strong>
+                            </span>
+                            <span class="help-text">Остатки, движения, списания и перемещения.</span>
+                        </span>
+                        <span class="home-row-action">Перейти</span>
+                    </a>
+                {% endif %}
+                {% if nav.purchases and active_store %}
+                    <a class="home-row" href="{% url 'purchasing:list' active_store.id %}">
+                        <span class="home-row-main">
+                            <span class="home-row-head">
+                                <span class="home-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><path d="M4 7h16M7 7l1.2 11h7.6L17 7M9.5 11h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </span>
+                                <strong>Поступления</strong>
+                            </span>
+                            <span class="help-text">Приемка товаров и подтверждение поставок.</span>
+                        </span>
+                        <span class="home-row-action">Перейти</span>
+                    </a>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="home-group">
+            <div class="home-group-title">Контроль и аналитика</div>
+            <div class="home-list">
+                {% if nav.catalog %}
+                    <a class="home-row" href="{% url 'catalog:home' %}">
+                        <span class="home-row-main">
+                            <span class="home-row-head">
+                                <span class="home-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><path d="M4 8l8-4 8 4-8 4-8-4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 8v8l8 4 8-4V8" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                                </span>
+                                <strong>Каталог</strong>
+                            </span>
+                            <span class="help-text">Товары, варианты, цены и ценники.</span>
+                        </span>
+                        <span class="home-row-action">Перейти</span>
+                    </a>
+                {% endif %}
+                {% if nav.cash_history and active_store %}
+                    <a class="home-row" href="{% url 'pos:history' active_store.id %}">
+                        <span class="home-row-main">
+                            <span class="home-row-head">
+                                <span class="home-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><path d="M12 7v5l3 3M5 12a7 7 0 1 0 14 0 7 7 0 0 0-14 0Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                </span>
+                                <strong>История кассы</strong>
+                            </span>
+                            <span class="help-text">Журнал продаж, возвратов и смен.</span>
+                        </span>
+                        <span class="home-row-action">Перейти</span>
+                    </a>
+                {% endif %}
+                {% if nav.reports %}
+                    <a class="home-row" href="{% url 'reports:home' %}">
+                        <span class="home-row-main">
+                            <span class="home-row-head">
+                                <span class="home-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><path d="M4 19h16M7 16V9m5 7V5m5 11v-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                </span>
+                                <strong>Отчеты</strong>
+                            </span>
+                            <span class="help-text">Касса, прибыль, остатки, оплаты.</span>
+                        </span>
+                        <span class="home-row-action">Перейти</span>
+                    </a>
+                {% endif %}
+                {% if nav.administration %}
+                    <a class="home-row" href="{% url 'core:administration' %}">
+                        <span class="home-row-main">
+                            <span class="home-row-head">
+                                <span class="home-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3" stroke="currentColor" stroke-width="1.8"/><path d="M5 19c1.2-3 3.8-4.5 7-4.5s5.8 1.5 7 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                </span>
+                                <strong>Администрирование</strong>
+                            </span>
+                            <span class="help-text">Магазины, сотрудники и доступы.</span>
+                        </span>
+                        <span class="home-row-action">Перейти</span>
+                    </a>
+                {% endif %}
+            </div>
+        </section>
+    </div>
+</div>
+{% endblock %}
+

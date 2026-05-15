@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Склад{% endblock %}
+{% block page_title %}Склад — {{ store.name }}{% endblock %}
+{% block page_subtitle %}Остатки, движения и складские операции{% endblock %}
+
+{% block content %}
+<div class="warehouse-hub">
+    <div class="warehouse-hub-groups">
+        {% if can_view %}
+            <section class="warehouse-group">
+                <div class="warehouse-group-title">Контроль</div>
+                <div class="warehouse-list">
+                    <a class="warehouse-row" href="{% url 'warehouse:stock' store.id %}">
+                        <span class="warehouse-row-main">
+                            <span class="warehouse-row-head">
+                                <span class="warehouse-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><path d="M4 8l8-4 8 4-8 4-8-4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 8v8l8 4 8-4V8" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                                </span>
+                                <strong>Остатки</strong>
+                            </span>
+                            <span class="help-text">Просмотр актуальных остатков по вариантам.</span>
+                        </span>
+                        <span class="warehouse-row-action">Открыть</span>
+                    </a>
+                    <a class="warehouse-row" href="{% url 'warehouse:movements' store.id %}">
+                        <span class="warehouse-row-main">
+                            <span class="warehouse-row-head">
+                                <span class="warehouse-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </span>
+                                <strong>Движения</strong>
+                            </span>
+                            <span class="help-text">История всех приходов, перемещений и списаний.</span>
+                        </span>
+                        <span class="warehouse-row-action">Открыть</span>
+                    </a>
+                </div>
+            </section>
+        {% endif %}
+
+        <section class="warehouse-group">
+            <div class="warehouse-group-title">Операции</div>
+            <div class="warehouse-list">
+                {% if can_writeoff %}
+                    <a class="warehouse-row" href="{% url 'warehouse:writeoffs' store.id %}">
+                        <span class="warehouse-row-main">
+                            <span class="warehouse-row-head">
+                                <span class="warehouse-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><path d="M8 7h8m-7 0v11m6-11v11M6 7l1 13h10l1-13M9 7l.7-2h4.6l.7 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </span>
+                                <strong>Списание</strong>
+                            </span>
+                            <span class="help-text">Порча, истечение срока, потери.</span>
+                        </span>
+                        <span class="warehouse-row-action">Перейти</span>
+                    </a>
+                {% endif %}
+
+                {% if can_transfer %}
+                    <a class="warehouse-row" href="{% url 'warehouse:transfers' store.id %}">
+                        <span class="warehouse-row-main">
+                            <span class="warehouse-row-head">
+                                <span class="warehouse-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><path d="M6 7h10m0 0-3-3m3 3-3 3M18 17H8m0 0 3-3m-3 3 3 3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </span>
+                                <strong>Перемещение</strong>
+                            </span>
+                            <span class="help-text">Перенос остатков между магазинами.</span>
+                        </span>
+                        <span class="warehouse-row-action">Открыть</span>
+                    </a>
+                {% endif %}
+
+                {% if can_inventory %}
+                    <a class="warehouse-row" href="{% url 'inventory:list' store.id %}">
+                        <span class="warehouse-row-main">
+                            <span class="warehouse-row-head">
+                                <span class="warehouse-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><path d="M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M12 16v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                </span>
+                                <strong>Инвентаризация</strong>
+                            </span>
+                            <span class="help-text">Сканирование, сверка и принятие.</span>
+                        </span>
+                        <span class="warehouse-row-action">Перейти</span>
+                    </a>
+                {% endif %}
+            </div>
+        </section>
+    </div>
+</div>
+{% endblock %}
+

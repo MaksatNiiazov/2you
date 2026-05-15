@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Роли пользователя{% endblock %}
+{% block page_title %}Роли пользователя: {{ profile.user.username }}{% endblock %}
+{% block page_subtitle %}Назначение ролей и проверка effective permissions{% endblock %}
+
+{% block content %}
+<div class="grid two">
+    <div class="card">
+        <h3>Назначение ролей</h3>
+        <form method="post" class="form">
+            {% csrf_token %}
+            <div class="field">
+                <label for="{{ form.roles.id_for_label }}">Роли</label>
+                {{ form.roles }}
+                {% for error in form.roles.errors %}
+                    <div class="message error">{{ error }}</div>
+                {% endfor %}
+            </div>
+            {% if form.non_field_errors %}
+                <div class="message error">{{ form.non_field_errors }}</div>
+            {% endif %}
+            <div class="card-actions">
+                <button class="btn" type="submit">Сохранить</button>
+                <a class="btn btn-secondary" href="{% url 'rbac:user_roles_list' %}?business_id={{ profile.business_id }}">Назад</a>
+            </div>
+        </form>
+    </div>
+
+    <div class="card">
+        <h3>Effective preview</h3>
+        <div class="settings-section">
+            <div class="settings-title">Политика</div>
+            <div class="help-text">Ownership mode: <strong>{{ preview.policy.ownership_mode }}</strong></div>
+            <div class="help-text">Report scope: <strong>{{ preview.policy.report_scope }}</strong></div>
+            <div class="help-text">
+                Owner view:
+                <strong>{% if preview.policy.can_view_product_owner %}Да{% else %}Нет{% endif %}</strong>
+            </div>
+            <div class="help-text">
+                Owner assign:
+                <strong>{% if preview.policy.can_assign_product_owner %}Да{% else %}Нет{% endif %}</strong>
+            </div>
+        </div>
+        <div class="settings-section mt-12">
+            <div class="settings-title">Активные capability</div>
+            <div class="rbac-chip-list">
+                {% for item in preview.capabilities %}
+                    <span class="badge">{{ item }}</span>
+                {% empty %}
+                    <span class="help-text">Нет capability.</span>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="settings-section mt-12">
+            <div class="settings-title">Effective permission codes</div>
+            <div class="rbac-code-list">
+                {% for code in preview.permission_codes %}
+                    <div class="rbac-code">{{ code }}</div>
+                {% empty %}
+                    <div class="help-text">Нет прав.</div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

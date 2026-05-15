@@ -1,0 +1,33 @@
+﻿{% extends "base.html" %}
+{% block title %}Выбор магазина{% endblock %}
+{% block page_title %}Выбор магазина{% endblock %}
+{% block page_subtitle %}Выберите магазин для работы в системе{% endblock %}
+
+{% block content %}
+<div class="card">
+    {% if switch_blocked %}
+        <div class="message error">{{ block_message }}</div>
+    {% endif %}
+    {% if stores %}
+        <form method="post" class="form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.GET.next }}" />
+            <div class="field">
+                <label>Магазин</label>
+                <select name="store_id" required {% if switch_blocked %}disabled{% endif %}>
+                    <option value="">-- выберите магазин --</option>
+                    {% for store in stores %}
+                        <option value="{{ store.id }}" {% if active_store_id == store.id %}selected{% endif %}>{{ store.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="card-actions">
+                <button class="btn" type="submit" {% if switch_blocked %}disabled{% endif %}>Выбрать</button>
+            </div>
+        </form>
+    {% else %}
+        <div class="empty-state">Нет доступных магазинов.</div>
+    {% endif %}
+</div>
+{% endblock %}
+

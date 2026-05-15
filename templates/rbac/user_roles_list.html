@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Назначение ролей{% endblock %}
+{% block page_title %}Назначение ролей пользователям{% endblock %}
+{% block page_subtitle %}Управление ролями сотрудников и проверка effective access{% endblock %}
+
+{% block content %}
+<div class="card rbac-toolbar mb-16">
+    <div class="card-actions">
+        <form method="get" class="form-inline">
+            <div class="field">
+                <label>Бизнес</label>
+                <select name="business_id">
+                    {% for business in businesses %}
+                        <option value="{{ business.id }}" {% if selected_business and selected_business.id == business.id %}selected{% endif %}>{{ business.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button class="btn btn-secondary" type="submit">Показать</button>
+        </form>
+        <div class="field rbac-search-field">
+            <label>Поиск сотрудников</label>
+            <input type="search" id="rbac-user-search" placeholder="Логин, ФИО, роль, capability" />
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="rbac-table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Пользователь</th>
+                    <th>Роли</th>
+                    <th>Effective summary</th>
+                    <th>Действия</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                    <tr data-rbac-user-row data-search="{{ row.profile.user.username|lower }} {{ row.profile.user.get_full_name|default:''|lower }} {% for role in row.roles %}{{ role.name|lower }} {% endfor %} {% for cap in row.effective.capabilities %}{{ cap|lower }} {% endfor %}">
+                        <td>
+                            <strong>{{ row.profile.user.username }}</strong>
+                            <div class="help-text">{{ row.profile.user.get_full_name|default:"—" }}</div>
+                        </td>
+                        <td>
+                            {% for role in row.roles %}
+                                <span class="badge">{{ role.name }}</span>
+                            {% empty %}
+                                <span class="help-text">Роли не назначены</span>
+                            {% endfor %}
+                        </td>
+                        <td>
+                            <div class="rbac-chip-list">
+                                {% for item in row.effective.capabilities|slice:":5" %}
+                                    <span class="badge">{{ item }}</span>
+                                {% empty %}
+                                    <span class="help-text">Нет capability</span>
+                                {% endfor %}
+                            </div>
+                            <div class="help-text mt-4">
+                                Ownership: {{ row.effective.policy.ownership_mode }},
+                                Report scope: {{ row.effective.policy.report_scope }}
+                            </div>
+                        </td>
+                        <td>
+                            <a class="btn btn-secondary btn-xs" href="{% url 'rbac:user_roles_edit' row.profile.id %}">Назначить роли</a>
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="4">
+                            <div class="empty-state">Сотрудники не найдены.</div>
+                        </td>
+                    </tr>
+                {% endfor %}
+                <tr id="rbac-user-empty-filter" class="is-hidden">
+                    <td colspan="4">
+                        <div class="empty-state">По текущему фильтру ничего не найдено.</div>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    {% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}
+</div>
+
+<script>
+    (function () {
+        const input = document.getElementById('rbac-user-search');
+        const rows = Array.from(document.querySelectorAll('[data-rbac-user-row]'));
+        const emptyRow = document.getElementById('rbac-user-empty-filter');
+        if (!input || !rows.length) {
+            return;
+        }
+        function applyFilter() {
+            const term = (input.value || '').trim().toLowerCase();
+            let visible = 0;
+            rows.forEach((row) => {
+                const haystack = row.dataset.search || '';
+                const show = !term || haystack.includes(term);
+                row.classList.toggle('is-hidden', !show);
+                if (show) {
+                    visible += 1;
+                }
+            });
+            if (emptyRow) {
+                emptyRow.classList.toggle('is-hidden', visible > 0);
+            }
+        }
+        input.addEventListener('input', applyFilter);
+    })();
+</script>
+{% endblock %}

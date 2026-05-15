@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Дневная динамика{% endblock %}
+{% block page_title %}Дневная динамика{% endblock %}
+{% block page_subtitle %}Продажи внутри выбранного месяца{% endblock %}
+
+{% block content %}
+<div class="card">
+    <form method="get" class="report-toolbar">
+        <div class="field">
+            <label>Месяц</label>
+            <input type="month" name="month" value="{{ month }}" />
+        </div>
+        {% if can_view_all %}
+            <div class="field">
+                <label>Магазин</label>
+                <select name="scope">
+                    <option value="store" {% if scope != 'all' %}selected{% endif %}>Текущий магазин</option>
+                    <option value="all" {% if scope == 'all' %}selected{% endif %}>Все магазины</option>
+                </select>
+            </div>
+        {% else %}
+            <div class="field">
+                <label>Магазин</label>
+                <div>{{ scope_label }}</div>
+            </div>
+        {% endif %}
+        <div class="report-actions">
+            <button class="btn" type="submit">Показать</button>
+            <button class="btn btn-secondary" name="export" value="1">Экспорт в Excel</button>
+        </div>
+    </form>
+</div>
+
+<div class="grid four report-summary">
+    <div class="card card-muted">
+        <div class="report-metric-label">Выручка</div>
+        <div class="report-metric-value">{{ summary.total }}</div>
+        <div class="help-text">Месяц: {{ month }}</div>
+    </div>
+    <div class="card card-muted">
+        <div class="report-metric-label">Средняя в день</div>
+        <div class="report-metric-value">{{ summary.avg_daily|floatformat:2 }}</div>
+        <div class="help-text">Магазин: {{ scope_label }}</div>
+    </div>
+    <div class="card card-muted">
+        <div class="report-metric-label">Максимум за день</div>
+        <div class="report-metric-value">{{ summary.max_daily }}</div>
+    </div>
+    <div class="card card-muted">
+        <div class="report-metric-label">Минимум за день</div>
+        <div class="report-metric-value">{{ summary.min_daily }}</div>
+    </div>
+</div>
+
+<div class="grid two">
+    <div class="card chart-card">
+        <div class="chart-title">Выручка по дням</div>
+        <div class="chart">
+            <svg id="daily-line" class="chart-svg"></svg>
+        </div>
+        <div class="chart-labels" style="--label-count: {{ label_ticks|length }};">
+            {% for label in label_ticks %}
+                <span>{{ label }}</span>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="card chart-card">
+        <div class="chart-title">Календарь продаж</div>
+        <div class="heatmap">
+            {% for cell in calendar_cells %}
+                {% if cell.is_empty %}
+                    <div class="heat-cell is-empty"></div>
+                {% else %}
+                    <div
+                        class="heat-cell"
+                        style="--heat: {{ cell.heat|floatformat:2 }}"
+                        title="{{ cell.date }} • {{ cell.total }} • чеков: {{ cell.count }}"
+                    >
+                        {{ cell.date.day }}
+                    </div>
+                {% endif %}
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+{{ chart_data|json_script:"daily-chart-data" }}
+<script src="{% static 'reports_charts.js' %}"></script>
+<script>
+    (function () {
+        const raw = JSON.parse(document.getElementById('daily-chart-data').textContent);
+        const labels = raw.map((item) => item.label);
+        const values = raw.map((item) => item.value);
+        const tips = raw.map((item) => `${item.label}: ${item.display}`);
+        ReportCharts.renderLineChart(document.getElementById('daily-line'), labels, values, tips);
+    })();
+</script>
+{% endblock %}

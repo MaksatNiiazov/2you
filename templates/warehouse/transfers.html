@@ -1,0 +1,303 @@
+{% extends "base.html" %}
+{% block title %}Склад — Перемещение{% endblock %}
+{% block page_title %}Перемещение — {{ store.name }}{% endblock %}
+{% block page_subtitle %}Перемещение остатков между магазинами{% endblock %}
+
+{% block content %}
+<div class="card transfer-destination-card">
+    <h3>Магазин назначения</h3>
+    {% if destination_stores %}
+        <div class="transfer-destination-grid" id="transfer-destination-grid">
+            {% for option in destination_stores %}
+                <button
+                    class="transfer-destination-option{% if destination_store and option.id == destination_store.id %} is-active{% endif %}"
+                    type="button"
+                    data-destination-id="{{ option.id }}"
+                >
+                    <span class="transfer-destination-title">{{ option.name }}</span>
+                    {% if destination_store and option.id == destination_store.id %}
+                        <span class="badge success transfer-destination-badge">Выбран</span>
+                    {% endif %}
+                </button>
+            {% endfor %}
+        </div>
+        <div class="help-text mt-8">Выбор применяется к добавлению позиций и подтверждению перемещения.</div>
+    {% else %}
+        <div class="empty-state">Нет доступных магазинов для перемещения.</div>
+    {% endif %}
+</div>
+
+<div class="card">
+    <form method="post" class="form" id="transfer-add-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add" />
+        <input type="hidden" name="destination_store" id="transfer-destination-hidden-add" value="{% if destination_store %}{{ destination_store.id }}{% endif %}" />
+        <div class="field">
+            <label>Поиск (штрихкод или название)</label>
+            <input type="text" name="barcode" autofocus autocomplete="off" data-lookup-url="{% url 'warehouse:lookup' store.id %}" id="transfer-barcode-input" />
+            <div class="help-text text-danger is-hidden" id="transfer-lookup-error"></div>
+            <div class="lookup-results is-hidden" id="transfer-lookup-results"></div>
+        </div>
+        <div class="field">
+            <label>Количество</label>
+            <input type="number" name="qty" value="1" min="1" />
+        </div>
+        <div class="card-actions">
+            <button class="btn" type="submit">Добавить</button>
+        </div>
+    </form>
+</div>
+
+<div class="card">
+    <form method="post" class="form" id="transfer-manage-form">
+        {% csrf_token %}
+        <input type="hidden" name="destination_store" id="transfer-destination-hidden-manage" value="{% if destination_store %}{{ destination_store.id }}{% endif %}" />
+        <h3>Позиции для перемещения</h3>
+        <p class="help-text">Текущее направление: <strong id="transfer-current-destination">{{ destination_store.name|default:"не выбрано" }}</strong>.</p>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Товар</th>
+                    <th>Цвет</th>
+                    <th>Размер</th>
+                    <th>Штрихкод</th>
+                    <th>Остаток</th>
+                    <th>Кол-во</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                    <tr>
+                        <td>{{ row.variant.product.name }}</td>
+                        <td>{{ row.variant.color.name }}</td>
+                        <td>{{ row.variant.size.name }}</td>
+                        <td>{{ row.barcode_display }}</td>
+                        <td>{{ row.variant.on_hand_qty }}</td>
+                        <td><input type="number" name="qty_{{ row.variant.id }}" value="{{ row.qty }}" min="0" /></td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="6">Позиции не добавлены.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <div class="card-actions">
+            <button class="btn btn-secondary" name="action" value="update" type="submit">Обновить</button>
+            <button class="btn btn-secondary" name="action" value="clear" type="submit">Очистить</button>
+            <button class="btn btn-danger" id="transfer-confirm-btn" name="action" value="confirm" type="submit" onclick="return confirm('Подтвердить перемещение?');" {% if not destination_store %}disabled{% endif %}>Подтвердить перемещение</button>
+        </div>
+    </form>
+</div>
+
+<script>
+    (function () {
+        const destinationGrid = document.getElementById('transfer-destination-grid');
+        const hiddenAdd = document.getElementById('transfer-destination-hidden-add');
+        const hiddenManage = document.getElementById('transfer-destination-hidden-manage');
+        const currentDestinationEl = document.getElementById('transfer-current-destination');
+        const confirmBtn = document.getElementById('transfer-confirm-btn');
+        const destinationOptions = Array.from(document.querySelectorAll('[data-destination-id]'));
+
+        function syncDestination(destinationId, destinationName) {
+            if (hiddenAdd) {
+                hiddenAdd.value = destinationId || '';
+            }
+            if (hiddenManage) {
+                hiddenManage.value = destinationId || '';
+            }
+            if (currentDestinationEl && destinationName) {
+                currentDestinationEl.textContent = destinationName;
+            }
+            if (confirmBtn) {
+                confirmBtn.disabled = !destinationId;
+            }
+        }
+
+        function setActiveOption(selectedId) {
+            destinationOptions.forEach((option) => {
+                const isActive = String(option.dataset.destinationId || '') === String(selectedId || '');
+                option.classList.toggle('is-active', isActive);
+                let badge = option.querySelector('.transfer-destination-badge');
+                if (isActive && !badge) {
+                    badge = document.createElement('span');
+                    badge.className = 'badge success transfer-destination-badge';
+                    badge.textContent = 'Выбран';
+                    option.appendChild(badge);
+                }
+                if (!isActive && badge) {
+                    badge.remove();
+                }
+            });
+        }
+
+        if (destinationGrid && destinationOptions.length) {
+            destinationOptions.forEach((option) => {
+                option.addEventListener('click', () => {
+                    const destinationId = option.dataset.destinationId || '';
+                    const destinationName = option.querySelector('.transfer-destination-title')?.textContent?.trim() || '';
+                    setActiveOption(destinationId);
+                    syncDestination(destinationId, destinationName);
+                });
+            });
+            const initial = hiddenAdd?.value || hiddenManage?.value || '';
+            setActiveOption(initial);
+            if (initial) {
+                const active = destinationOptions.find((option) => String(option.dataset.destinationId) === String(initial));
+                const name = active?.querySelector('.transfer-destination-title')?.textContent?.trim() || '';
+                syncDestination(initial, name);
+            } else {
+                syncDestination('', '');
+            }
+        }
+        if (confirmBtn && !confirmBtn.disabled && !(hiddenManage?.value || hiddenAdd?.value)) {
+            confirmBtn.disabled = true;
+        }
+
+        const input = document.getElementById('transfer-barcode-input');
+        const resultsEl = document.getElementById('transfer-lookup-results');
+        const errorEl = document.getElementById('transfer-lookup-error');
+        const form = input?.closest('form');
+        if (!input || !resultsEl || !form) {
+            return;
+        }
+        let timer = null;
+        let lastResults = [];
+        let selectedBarcode = null;
+
+        function isLikelyBarcode(value) {
+            return /^[0-9]+$/.test(value) && value.length >= 6;
+        }
+
+        function clearError() {
+            if (errorEl) {
+                errorEl.classList.add('is-hidden');
+                errorEl.textContent = '';
+            }
+        }
+
+        function showError(message) {
+            if (errorEl) {
+                errorEl.textContent = message;
+                errorEl.classList.remove('is-hidden');
+            }
+        }
+
+        function selectVariant(item, submit) {
+            selectedBarcode = item.barcode;
+            input.value = item.barcode;
+            resultsEl.classList.add('is-hidden');
+            resultsEl.innerHTML = '';
+            clearError();
+            if (submit) {
+                form.submit();
+            }
+        }
+
+        function renderResults(results, query) {
+            lastResults = results;
+            if (!results.length) {
+                resultsEl.innerHTML = '<div class="lookup-empty">Ничего не найдено.</div>';
+                resultsEl.classList.remove('is-hidden');
+                return;
+            }
+
+            const rows = results.map((item) => {
+                const barcodeLabel = item.barcode_display || item.barcode;
+                return `
+                    <tr>
+                        <td>${item.product}</td>
+                        <td>${item.color}</td>
+                        <td>${item.size}</td>
+                        <td>${barcodeLabel}</td>
+                        <td>${item.stock}</td>
+                        <td><button type="button" class="btn btn-secondary" data-barcode="${item.barcode}">Выбрать</button></td>
+                    </tr>
+                `;
+            }).join('');
+
+            resultsEl.innerHTML = `
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Товар</th>
+                            <th>Цвет</th>
+                            <th>Размер</th>
+                            <th>Штрихкод</th>
+                            <th>Остаток</th>
+                            <th>Действие</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            `;
+            resultsEl.classList.remove('is-hidden');
+            resultsEl.querySelectorAll('button[data-barcode]').forEach((button) => {
+                button.addEventListener('click', () => {
+                    const barcode = button.getAttribute('data-barcode');
+                    const item = lastResults.find((row) => row.barcode === barcode);
+                    if (item) {
+                        selectVariant(item, true);
+                    }
+                });
+            });
+
+            if (isLikelyBarcode(query)) {
+                const exact = results.find((row) => row.barcode === query || row.barcode_display === query);
+                if (exact && results.length === 1) {
+                    selectVariant(exact, true);
+                }
+            }
+        }
+
+        function fetchResults(value) {
+            const url = input.dataset.lookupUrl;
+            if (!url) {
+                return;
+            }
+            fetch(`${url}?q=${encodeURIComponent(value)}`)
+                .then((response) => response.json())
+                .then((data) => {
+                    renderResults(data.results || [], value);
+                })
+                .catch(() => {
+                    resultsEl.classList.add('is-hidden');
+                });
+        }
+
+        input.addEventListener('input', () => {
+            const value = input.value.trim();
+            selectedBarcode = null;
+            clearError();
+            if (!value) {
+                resultsEl.classList.add('is-hidden');
+                resultsEl.innerHTML = '';
+                lastResults = [];
+                return;
+            }
+            if (timer) {
+                clearTimeout(timer);
+            }
+            timer = setTimeout(() => fetchResults(value), 200);
+        });
+
+        form.addEventListener('submit', (event) => {
+            const value = input.value.trim();
+            if (!value) {
+                showError('Введите штрихкод или название.');
+                event.preventDefault();
+                return;
+            }
+            if (selectedBarcode && selectedBarcode === value) {
+                return;
+            }
+            const exact = lastResults.find((row) => row.barcode === value || row.barcode_display === value);
+            if (exact) {
+                selectedBarcode = exact.barcode;
+                input.value = exact.barcode;
+                return;
+            }
+            showError('Выберите товар из списка.');
+            event.preventDefault();
+        });
+    })();
+</script>
+{% endblock %}

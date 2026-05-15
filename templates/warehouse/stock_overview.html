@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Склад - Остатки{% endblock %}
+{% block page_title %}Остатки - {{ store.name }}{% endblock %}
+{% block page_subtitle %}Просмотр текущих остатков по товарам{% endblock %}
+
+{% block content %}
+<div class="card mb-16">
+    <form method="get" class="form">
+        <div class="field">
+            <label>Поиск (штрихкод или название)</label>
+            <input type="text" name="q" value="{{ query }}" autocomplete="off" />
+        </div>
+        <div class="field">
+            <label>Магазины</label>
+            <div class="grid three">
+                {% for item in viewable_stores %}
+                    <label class="toggle-pill">
+                        <input type="checkbox" name="stores" value="{{ item.id }}" {% if item.id in selected_store_ids %}checked{% endif %} />
+                        <span>{{ item.name }}</span>
+                    </label>
+                {% endfor %}
+            </div>
+            <div class="help-text">По умолчанию отображаются остатки по всем доступным магазинам.</div>
+        </div>
+        <div class="card-actions">
+            <button class="btn" type="submit">Применить</button>
+            <a class="btn btn-secondary" href="{% url 'warehouse:stock' store.id %}">Сбросить</a>
+        </div>
+    </form>
+</div>
+
+<div class="card">
+    <div class="help-text mb-8">Низкий остаток: {{ low_stock_threshold }} шт. и меньше.</div>
+    <form method="post" action="{% url 'catalog:price_tags_bulk' store.id %}" class="form" target="_blank">
+        {% csrf_token %}
+        <input type="hidden" name="return_url" value="{{ request.get_full_path }}" />
+        <table class="table">
+            <thead>
+                <tr>
+                    <th><input type="checkbox" id="stock-select-all" {% if not can_print_labels %}disabled{% endif %} aria-label="Выбрать все" /></th>
+                    <th>Магазин</th>
+                    <th>Товар</th>
+                    <th>Цвет</th>
+                    <th>Размер</th>
+                    <th>Штрихкод</th>
+                    <th>Остаток</th>
+                    <th>Действие</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                    <tr>
+                        <td>
+                            {% if row.variant.on_hand_qty > 0 and row.variant.store.id == store.id %}
+                                <input type="checkbox" name="selected" value="{{ row.variant.barcode }}" {% if not can_print_labels %}disabled{% endif %} />
+                                <input type="hidden" name="qty_{{ row.variant.barcode }}" value="{{ row.variant.on_hand_qty }}" />
+                            {% endif %}
+                        </td>
+                        <td>{{ row.variant.store.name }}</td>
+                        <td>{{ row.variant.product.name }}</td>
+                        <td>{{ row.variant.color.name }}</td>
+                        <td>{{ row.variant.size.name }}</td>
+                        <td>{{ row.barcode_display }}</td>
+                        <td>
+                            {% if row.variant.on_hand_qty == 0 %}
+                                <span class="badge danger">{{ row.variant.on_hand_qty }}</span>
+                            {% elif row.is_low %}
+                                <span class="badge warning">{{ row.variant.on_hand_qty }}</span>
+                            {% else %}
+                                <span class="badge success">{{ row.variant.on_hand_qty }}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if user.is_superuser or row.variant.store.id == store.id %}
+                                <a class="btn btn-secondary btn-xs" href="{% url 'warehouse:movements' row.variant.store.id %}?variant_id={{ row.variant.id }}">Движения товара</a>
+                            {% else %}
+                                <span class="help-text">Доступно в {{ row.variant.store.name }}</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="8">Нет данных по остаткам.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% if can_print_labels %}
+            <div class="help-text">Печать ценников доступна только для товаров текущего выбранного магазина.</div>
+            <div class="card-actions mt-12">
+                <button class="btn" type="submit">Печатать ценники</button>
+            </div>
+        {% endif %}
+    </form>
+    {% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}
+</div>
+
+<script>
+    (function () {
+        const selectAll = document.getElementById("stock-select-all");
+        if (!selectAll) {
+            return;
+        }
+        selectAll.addEventListener("change", () => {
+            document.querySelectorAll('input[name="selected"]').forEach((checkbox) => {
+                checkbox.checked = selectAll.checked;
+            });
+        });
+    })();
+</script>
+{% endblock %}

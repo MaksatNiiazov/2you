@@ -1,0 +1,67 @@
+﻿{% extends "base.html" %}
+{% block title %}Сотрудники{% endblock %}
+{% block page_title %}Сотрудники{% endblock %}
+{% block page_subtitle %}Управление пользователями и ролями{% endblock %}
+
+{% block content %}
+<div class="card">
+    <a class="btn" href="{% url 'employees:create' %}">Создать сотрудника</a>
+</div>
+
+<div class="card">
+    <form method="get" class="form">
+        <div class="field">
+            <label>Бизнес</label>
+            <select name="business_id">
+                <option value="">Все</option>
+                {% for business in businesses %}
+                    <option value="{{ business.id }}" {% if selected_business and selected_business.id == business.id %}selected{% endif %}>
+                        {{ business.name }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <button class="btn" type="submit">Показать</button>
+    </form>
+</div>
+
+<div class="card">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Логин</th>
+                <th>Бизнес</th>
+                <th>Роли</th>
+                <th>Основной магазин</th>
+                <th>Доступные магазины</th>
+                <th>Активен</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for profile in profiles %}
+                <tr>
+                    <td>{{ profile.user.username }}</td>
+                    <td>{{ profile.business.name }}</td>
+                    <td>{{ profile.role_names|join:", " }}</td>
+                    <td>{{ profile.default_store }}</td>
+                    <td>{{ profile.store_names|join:", " }}</td>
+                    <td>
+                        {% if profile.is_active %}
+                            <span class="badge success">Активен</span>
+                        {% else %}
+                            <span class="badge danger">Отключен</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <a class="btn btn-secondary btn-xs" href="{% url 'employees:edit' profile.id %}">Изменить</a>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="7">Сотрудников нет.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}
+</div>
+{% endblock %}

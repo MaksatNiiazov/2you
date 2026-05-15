@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Каталог{% endblock %}
+{% block page_title %}Каталог{% endblock %}
+{% block page_subtitle %}Остатки и цены по вариантам{% endblock %}
+
+{% block content %}
+<div class="card">
+    <form method="get" class="form">
+        <div class="grid two">
+            <div class="field">
+                <label>Поиск</label>
+                <input type="text" name="q" value="{{ query }}" placeholder="Штрихкод или название" />
+            </div>
+            <div class="field">
+                <label>&nbsp;</label>
+                <div class="card-actions">
+                    <button class="btn" type="submit">Показать</button>
+                    {% if query %}
+                        <a class="btn btn-secondary" href="{% url 'catalog:list' %}">Сбросить</a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </form>
+</div>
+
+<div class="card">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Товар</th>
+                <th>Цвет</th>
+                <th>Размер</th>
+                <th>Штрихкод</th>
+                <th>Цена</th>
+                <th>Остаток</th>
+                <th>Изображения</th>
+                <th>Действия</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+                <tr>
+                    <td>
+                        <a class="link" href="{% url 'catalog:product_detail' selected_store.id row.variant.product.id %}">
+                            {{ row.variant.product.name }}
+                        </a>
+                    </td>
+                    <td>{{ row.variant.color.name }}</td>
+                    <td>{{ row.variant.size.name }}</td>
+                    <td>{{ row.variant.barcode }}</td>
+                    <td>{{ row.variant.sell_price }}</td>
+                    <td>{{ row.variant.on_hand_qty }}</td>
+                    <td>
+                        {% if row.image_kind == "color" %}
+                            <span class="badge success">{{ row.image_label }}</span>
+                        {% elif row.image_kind == "product" %}
+                            <span class="badge">{{ row.image_label }}</span>
+                        {% else %}
+                            <span class="badge danger">{{ row.image_label }}</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <a class="btn btn-secondary btn-xs" href="{% url 'catalog:product_edit' selected_store.id row.variant.product.id %}">
+                            Редактировать
+                        </a>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="8">Ничего не найдено.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}
+</div>
+{% endblock %}

@@ -1,0 +1,26 @@
+﻿{% extends "base.html" %}
+{% block title %}Создать поступление{% endblock %}
+{% block page_title %}Создать поступление{% endblock %}
+{% block page_subtitle %}{{ store.name }}{% endblock %}
+
+{% block content %}
+<div class="card">
+    <form method="post" class="form">
+        {% csrf_token %}
+        <div class="field">
+            <label>Поставщик</label>
+            <select name="supplier">
+                <option value="">---</option>
+                {% for supplier in suppliers %}
+                    <option value="{{ supplier.id }}">{{ supplier.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="field">
+            <label>Комментарий</label>
+            <input type="text" name="notes" />
+        </div>
+        <button class="btn" type="submit">Создать</button>
+    </form>
+</div>
+{% endblock %}

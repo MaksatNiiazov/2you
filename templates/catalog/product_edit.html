@@ -1,0 +1,338 @@
+{% extends "base.html" %}
+{% block title %}Редактирование товара{% endblock %}
+{% block page_title %}Редактирование — {{ product.name }}{% endblock %}
+{% block page_subtitle %}{{ store.name }}{% endblock %}
+
+{% block content %}
+<form method="post" enctype="multipart/form-data" class="form" id="product-edit-form">
+    {% csrf_token %}
+
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h3>Данные товара</h3>
+                <div class="help-text">Изменения применятся после сохранения.</div>
+            </div>
+            <div class="card-actions">
+                <button class="btn" type="submit">Сохранить</button>
+                <a class="btn btn-secondary" href="{% url 'catalog:product_detail' store.id product.id %}">Отмена</a>
+            </div>
+        </div>
+        {% if can_manage_product %}
+            {% if product_form.non_field_errors %}
+                <div class="message error">{{ product_form.non_field_errors }}</div>
+            {% endif %}
+            {% if product_form.errors %}
+                <div class="message error">Проверьте данные товара.</div>
+            {% endif %}
+            <div class="grid two">
+                <div>
+                    <div class="field">
+                        <label>Название</label>
+                        {{ product_form.name }}
+                    </div>
+                    <div class="field">
+                        <label>Описание</label>
+                        {{ product_form.description }}
+                    </div>
+                </div>
+                {% if can_set_owner or can_view_owner %}
+                    <div>
+                        {% if can_set_owner %}
+                            <div class="field">
+                                <label>Владелец (админ)</label>
+                                {{ product_form.owner_admin }}
+                            </div>
+                        {% else %}
+                            <div class="field">
+                                <label>Владелец (админ)</label>
+                                <div>{{ product.owner_admin|default:"—" }}</div>
+                            </div>
+                        {% endif %}
+                    </div>
+                {% endif %}
+            </div>
+        {% else %}
+            <p class="help-text">Нет прав на редактирование данных товара.</p>
+            <div class="grid two">
+                <div>
+                    <div class="help-text">Название</div>
+                    <div>{{ product.name }}</div>
+                </div>
+                {% if can_view_owner %}
+                    <div>
+                        <div class="help-text">Владелец</div>
+                        <div>{{ product.owner_admin|default:"—" }}</div>
+                    </div>
+                {% endif %}
+            </div>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <h3>Изображения товара</h3>
+        {% if can_manage_images %}
+            {% if product_images %}
+                <div class="image-preview mb-12">
+                    {% for image in product_images %}
+                        <div>
+                            <img class="image-thumb" src="{{ image.image.url }}" alt="{{ product.name }}" />
+                            <div class="field">
+                                <label>
+                                    <input type="checkbox" name="delete_product_image_ids" value="{{ image.id }}" />
+                                    Удалить
+                                </label>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <p class="help-text">Изображения не добавлены.</p>
+            {% endif %}
+            <div class="field">
+                <label>Добавить изображения</label>
+                <input type="file" name="product_images" multiple />
+            </div>
+        {% else %}
+            <p class="help-text">Нет прав на управление изображениями.</p>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <h3>Варианты</h3>
+        {% if can_manage_variant %}
+            {% if variant_formset.non_form_errors %}
+                <div class="message error">{{ variant_formset.non_form_errors }}</div>
+            {% endif %}
+            {% if variant_formset.total_error_count %}
+                <div class="message error">Проверьте данные вариантов.</div>
+            {% endif %}
+            {{ variant_formset.management_form }}
+            <div id="variants-container">
+                <table class="table">
+                <thead>
+                    <tr>
+                        <th>Цвет</th>
+                        <th>Размер</th>
+                        <th>Штрихкод</th>
+                        <th>Цена продажи</th>
+                        {% if can_view_purchase %}
+                            <th>Цена закупки</th>
+                        {% endif %}
+                        <th>Активен</th>
+                        <th>Удалить</th>
+                    </tr>
+                </thead>
+                <tbody id="variants-body">
+                    {% for form in variant_formset.forms %}
+                        <tr id="variant-{{ form.variant_id.value }}">
+                            <td>
+                                {{ form.variant_id }}
+                                {{ form.color }}
+                            </td>
+                            <td>{{ form.size }}</td>
+                            <td>{{ form.barcode }}</td>
+                            <td>{{ form.sell_price }}</td>
+                            {% if can_edit_purchase %}
+                                <td>{{ form.purchase_price }}</td>
+                            {% endif %}
+                            <td>
+                                <label>
+                                    {{ form.is_active }}
+                                    Активен
+                                </label>
+                            </td>
+                            <td>
+                                <label>
+                                    {{ form.DELETE }}
+                                    Удалить
+                                </label>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+                </table>
+            </div>
+                <button class="btn btn-secondary" type="button" onclick="addFormRow('variants', 'variants-body', 'variants-empty')">Добавить вариант</button>
+            <p class="help-text">Удаление возможно только при нулевом остатке.</p>
+            <template id="variants-empty">
+                <tr>
+                    <td>
+                        {{ variant_formset.empty_form.variant_id }}
+                        {{ variant_formset.empty_form.color }}
+                    </td>
+                    <td>{{ variant_formset.empty_form.size }}</td>
+                    <td>{{ variant_formset.empty_form.barcode }}</td>
+                    <td>{{ variant_formset.empty_form.sell_price }}</td>
+                    {% if can_edit_purchase %}
+                        <td>{{ variant_formset.empty_form.purchase_price }}</td>
+                    {% endif %}
+                    <td>
+                        <label>
+                            {{ variant_formset.empty_form.is_active }}
+                            Активен
+                        </label>
+                    </td>
+                    <td>
+                        <label>
+                            {{ variant_formset.empty_form.DELETE }}
+                            Удалить
+                        </label>
+                    </td>
+                </tr>
+            </template>
+        {% else %}
+            <p class="help-text">Нет прав на редактирование вариантов.</p>
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Цвет</th>
+                        <th>Размер</th>
+                        <th>Штрихкод</th>
+                        <th>Цена продажи</th>
+                        {% if can_view_purchase %}
+                            <th>Цена закупки</th>
+                        {% endif %}
+                        <th>Статус</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for variant in variants %}
+                        <tr>
+                            <td>{{ variant.color.name }}</td>
+                            <td>{{ variant.size.name }}</td>
+                            <td>{{ variant.barcode }}</td>
+                            <td>{{ variant.sell_price }}</td>
+                            {% if can_view_purchase %}
+                                <td>{{ variant.purchase_price|default:"—" }}</td>
+                            {% endif %}
+                            <td>
+                                {% if variant.is_active %}
+                                    <span class="badge success">Активен</span>
+                                {% else %}
+                                    <span class="badge danger">Неактивен</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <h3>Изображения по цветам</h3>
+        {% if can_manage_images %}
+            {% if color_sets %}
+                {% for color_set in color_sets %}
+                    <div class="mb-12">
+                        <strong>{{ color_set.color.name }}</strong>
+                        <div class="image-preview">
+                            {% for image in color_set.images.all %}
+                                <div>
+                                    <img class="image-thumb" src="{{ image.image.url }}" alt="{{ color_set.color.name }}" />
+                                    <div class="field">
+                                        <label>
+                                            <input type="checkbox" name="delete_color_image_ids" value="{{ image.id }}" />
+                                            Удалить
+                                        </label>
+                                    </div>
+                                </div>
+                            {% empty %}
+                                <div class="help-text">Нет изображений.</div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                {% endfor %}
+            {% else %}
+                <p class="help-text">Изображения по цветам не добавлены.</p>
+            {% endif %}
+
+            {% if color_formset %}
+                {{ color_formset.management_form }}
+                <div id="colors-container">
+                    {% for form in color_formset.forms %}
+                        <div class="grid three color-row">
+                            <div class="field">
+                                <label>Цвет</label>
+                                {{ form.color }}
+                            </div>
+                            <div class="field">
+                                <label>Изображения</label>
+                                {{ form.images }}
+                            </div>
+                            <div class="field">
+                                <label>Удалить</label>
+                                {{ form.DELETE }}
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+                <button class="btn btn-secondary" type="button" onclick="addFormRow('colors', 'colors-container', 'colors-empty')">Добавить набор</button>
+                <template id="colors-empty">
+                    <div class="grid three color-row">
+                        <div class="field">
+                            <label>Цвет</label>
+                            {{ color_formset.empty_form.color }}
+                        </div>
+                        <div class="field">
+                            <label>Изображения</label>
+                            {{ color_formset.empty_form.images }}
+                        </div>
+                        <div class="field">
+                            <label>Удалить</label>
+                            {{ color_formset.empty_form.DELETE }}
+                        </div>
+                    </div>
+                </template>
+            {% endif %}
+        {% else %}
+            <p class="help-text">Нет прав на управление изображениями.</p>
+        {% endif %}
+    </div>
+</form>
+
+<script>
+    (function () {
+        function addFormRow(prefix, containerId, templateId) {
+            const totalInput = document.querySelector(`input[name='${prefix}-TOTAL_FORMS']`);
+            if (!totalInput) {
+                return;
+            }
+            const total = parseInt(totalInput.value, 10);
+            const template = document.getElementById(templateId);
+            if (!template) {
+                return;
+            }
+            const html = template.innerHTML.replace(/__prefix__/g, total);
+            const wrapper = document.createElement('tbody');
+            wrapper.innerHTML = html.trim();
+            const target = document.getElementById(containerId);
+            if (!target) {
+                return;
+            }
+            target.appendChild(wrapper.firstElementChild);
+            totalInput.value = total + 1;
+        }
+        window.addFormRow = addFormRow;
+
+        const form = document.getElementById('product-edit-form');
+        if (!form) {
+            return;
+        }
+        form.addEventListener('submit', (event) => {
+            const deletingImages = form.querySelectorAll('input[name="delete_product_image_ids"]:checked').length > 0
+                || form.querySelectorAll('input[name="delete_color_image_ids"]:checked').length > 0;
+            const deletingVariants = form.querySelectorAll('#variants-body input[name$="DELETE"]:checked').length > 0;
+            const deactivateVariants = Array.from(form.querySelectorAll('#variants-body input[name$="is_active"]'))
+                .some((input) => input.defaultChecked && !input.checked);
+            if (deletingImages || deletingVariants || deactivateVariants) {
+                const confirmed = window.confirm('Подтвердить удаление/деактивацию?');
+                if (!confirmed) {
+                    event.preventDefault();
+                }
+            }
+        });
+    })();
+</script>
+{% endblock %}

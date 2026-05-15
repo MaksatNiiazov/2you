@@ -1,0 +1,351 @@
+﻿{% extends "base.html" %}
+{% load l10n %}
+{% block title %}Чек{% endblock %}
+{% block page_title %}Чек #{{ receipt.id }}{% endblock %}
+{% block page_subtitle %}Просмотр позиций и оформление возврата{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header receipt-header">
+        <div class="inline receipt-meta">
+            <span class="badge">{{ receipt.get_status_display }}</span>
+            <span class="help-text">Магазин: {{ receipt.store.name }} | Кассир: {{ receipt.cashier }}</span>
+        </div>
+        <div class="card-actions">
+            <a class="btn btn-secondary" href="{% url 'pos:home' store.id %}">Вернуться в кассу</a>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="grid three">
+        <div>
+            <div class="help-text">Подытог</div>
+            <div class="stat-value">{{ subtotal_amount }}</div>
+        </div>
+        <div>
+            <div class="help-text">Скидки</div>
+            <div class="stat-value">{{ discount_total }}</div>
+            <div class="help-text">
+                Чек: {{ receipt.get_discount_type_display }}
+                {% if receipt.discount_type == "percentage" %}
+                    {{ receipt.discount_value }}%
+                {% else %}
+                    {{ receipt.discount_value }}
+                {% endif %}
+            </div>
+        </div>
+        <div>
+            <div class="help-text">Итого</div>
+            <div class="stat-value">{{ receipt.total_amount }}</div>
+        </div>
+    </div>
+    <div class="inline mt-8">
+        <span class="help-text">Возвращено: {{ refunded_total }} | Доступно к возврату: {{ remaining_amount }}</span>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h3>Оплаты</h3>
+        <div class="help-text">Распределение по методам оплаты</div>
+    </div>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Метод</th>
+                <th>Сумма</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for payment in payments %}
+                <tr>
+                    <td>{{ payment.get_payment_method_display }}</td>
+                    <td>{{ payment.amount }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="2">Оплаты отсутствуют.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h3>Позиции</h3>
+        <div class="help-text">Укажите количество для возврата</div>
+    </div>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Товар</th>
+                <th>Цвет</th>
+                <th>Размер</th>
+                <th>Кол-во</th>
+                <th>Сумма</th>
+                <th>Возврат</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in items %}
+                <tr>
+                    <td>{{ item.variant.product.name }}</td>
+                    <td>{{ item.variant.color.name }}</td>
+                    <td>{{ item.variant.size.name }}</td>
+                    <td>{{ item.qty }}</td>
+                    <td>{{ item.line_total }}</td>
+                    <td>
+                        {% if can_refund %}
+                            <input type="number" name="qty_{{ item.id }}" form="refund-form" min="0" max="{{ item.refundable_qty }}" data-max="{{ item.refundable_qty }}" data-line-total="{{ item.line_total|unlocalize }}" data-line-qty="{{ item.qty }}" data-refundable-amount="{{ item.refundable_amount|unlocalize }}" value="0" />
+                            <div class="help-text">Доступно: {{ item.refundable_qty }}</div>
+                        {% else %}
+                            <span class="help-text">Недоступно</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="card-actions mt-12">
+        {% if can_refund %}
+            <form method="post" id="refund-form" action="{% url 'pos:refund' store.id receipt.id %}" onsubmit="return confirm('Оформить возврат?');" class="form">
+                {% csrf_token %}
+                <div class="grid two">
+                    <div class="field">
+                        <label>Тип возврата</label>
+                        <select name="refund_type" id="refund-type">
+                            {% if can_refund_partial %}
+                                <option value="partial">Частичный</option>
+                            {% endif %}
+                            {% if can_refund_full %}
+                                <option value="full" {% if not can_refund_partial %}selected{% endif %}>Полный</option>
+                            {% endif %}
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>Сумма возврата</label>
+                        <div class="badge" id="refund-amount-value">0.00</div>
+                    </div>
+                </div>
+
+                <div class="pos-section">
+                    <div class="pos-section-title">Способы возврата</div>
+                    <div id="refund-payment-rows">
+                        <div class="payment-row refund-payment-row">
+                            <div class="field">
+                                <label>Метод</label>
+                                <select name="refund_payment_method">
+                                    {% for method_code, method_label in refund_payment_methods %}
+                                        <option value="{{ method_code }}">{{ method_label }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label>Сумма</label>
+                                <input type="number" name="refund_payment_amount" step="0.01" min="0" value="0" />
+                            </div>
+                            <div class="field">
+                                <label>Удалить</label>
+                                <button class="btn btn-secondary" type="button" onclick="removeRefundPaymentRow(this)">Удалить</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card-actions">
+                        <button class="btn btn-secondary" type="button" onclick="addRefundPaymentRow()">Добавить способ</button>
+                    </div>
+                    <div class="help-text">Осталось распределить: <span id="refund-payment-remaining-value">0.00</span></div>
+                    <p class="help-text text-danger is-hidden" id="refund-payment-error">Сумма по способам должна совпадать с суммой возврата.</p>
+                </div>
+
+                <div class="card-actions">
+                    <button class="btn btn-warning" type="submit" id="refund-submit-button">Оформить возврат</button>
+                </div>
+            </form>
+
+            <template id="refund-payment-row-template">
+                <div class="payment-row refund-payment-row">
+                    <div class="field">
+                        <label>Метод</label>
+                        <select name="refund_payment_method">
+                            {% for method_code, method_label in refund_payment_methods %}
+                                <option value="{{ method_code }}">{{ method_label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>Сумма</label>
+                        <input type="number" name="refund_payment_amount" step="0.01" min="0" value="0" />
+                    </div>
+                    <div class="field">
+                        <label>Удалить</label>
+                        <button class="btn btn-secondary" type="button" onclick="removeRefundPaymentRow(this)">Удалить</button>
+                    </div>
+                </div>
+            </template>
+        {% else %}
+            <span class="help-text">Нет прав на возврат.</span>
+        {% endif %}
+
+        {% if can_cancel %}
+            <form method="post" action="{% url 'pos:cancel' store.id receipt.id %}" onsubmit="return confirm('Отменить чек?');" class="form-inline">
+                {% csrf_token %}
+                <div class="field">
+                    <label>Причина</label>
+                    <input type="text" name="reason" placeholder="Причина отмены" />
+                </div>
+                <button class="btn btn-danger" type="submit">Отменить чек</button>
+            </form>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h3>Возвраты по оплатам</h3>
+        <div class="help-text">История возвратов по методам</div>
+    </div>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Возврат</th>
+                <th>Метод</th>
+                <th>Сумма</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for payment in refund_payments %}
+                <tr>
+                    <td>#{{ payment.refund_id }}</td>
+                    <td>{{ payment.method }}</td>
+                    <td>{{ payment.amount }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="3">Возвратов по оплатам нет.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<script>
+    function parseMoney(value) {
+        const normalized = String(value || '0').replace(',', '.');
+        const parsed = parseFloat(normalized);
+        return Number.isNaN(parsed) ? 0 : parsed;
+    }
+
+    function roundMoney(value) {
+        return Math.round((value + Number.EPSILON) * 100) / 100;
+    }
+
+    function calculateRefundAmount() {
+        let total = 0;
+        document.querySelectorAll('input[name^="qty_"]').forEach((input) => {
+            const qty = parseInt(input.value || '0', 10);
+            if (!qty) {
+                return;
+            }
+            const lineTotal = parseMoney(input.dataset.lineTotal || '0');
+            const lineQty = parseInt(input.dataset.lineQty || '0', 10);
+            const refundableAmount = parseMoney(input.dataset.refundableAmount || '0');
+            if (!lineQty || lineTotal <= 0 || refundableAmount <= 0) {
+                return;
+            }
+            const itemAmount = Math.min(roundMoney((lineTotal * qty) / lineQty), refundableAmount);
+            total += itemAmount;
+        });
+        return roundMoney(total);
+    }
+
+    function bindRefundPaymentInputs() {
+        document.querySelectorAll('input[name="refund_payment_amount"]').forEach((input) => {
+            input.removeEventListener('input', updateRefundPayments);
+            input.addEventListener('input', updateRefundPayments);
+        });
+    }
+
+    function addRefundPaymentRow() {
+        const template = document.getElementById('refund-payment-row-template');
+        const container = document.getElementById('refund-payment-rows');
+        if (!template || !container) {
+            return;
+        }
+        const clone = template.content.cloneNode(true);
+        container.appendChild(clone);
+        bindRefundPaymentInputs();
+        updateRefundPayments();
+    }
+
+    function removeRefundPaymentRow(button) {
+        const row = button.closest('.refund-payment-row');
+        const rows = document.querySelectorAll('.refund-payment-row');
+        if (!row || rows.length <= 1) {
+            return;
+        }
+        row.remove();
+        updateRefundPayments();
+    }
+
+    function updateRefundPayments() {
+        const refundAmount = calculateRefundAmount();
+        const amountBadge = document.getElementById('refund-amount-value');
+        if (amountBadge) {
+            amountBadge.textContent = refundAmount.toFixed(2);
+        }
+
+        let paid = 0;
+        const paymentInputs = document.querySelectorAll('input[name="refund_payment_amount"]');
+        if (paymentInputs.length === 1 && document.activeElement !== paymentInputs[0]) {
+            const current = parseMoney(paymentInputs[0].value || '0');
+            if (current === 0) {
+                paymentInputs[0].value = refundAmount.toFixed(2);
+            }
+        }
+        paymentInputs.forEach((input) => {
+            paid += parseMoney(input.value || '0');
+        });
+        paid = roundMoney(paid);
+        const remaining = roundMoney(refundAmount - paid);
+
+        const remainingEl = document.getElementById('refund-payment-remaining-value');
+        if (remainingEl) {
+            remainingEl.textContent = remaining.toFixed(2);
+        }
+
+        const submitButton = document.getElementById('refund-submit-button');
+        const errorEl = document.getElementById('refund-payment-error');
+        const isValid = refundAmount > 0 && Math.abs(remaining) < 0.01;
+        if (submitButton) {
+            submitButton.disabled = !isValid;
+        }
+        if (errorEl) {
+            errorEl.classList.toggle('is-hidden', isValid || refundAmount <= 0);
+        }
+    }
+
+    function updateRefundMode() {
+        const type = document.getElementById('refund-type')?.value || 'partial';
+        document.querySelectorAll('input[name^="qty_"]').forEach((input) => {
+            const maxValue = parseInt(input.dataset.max || input.max || '0', 10);
+            if (type === 'full') {
+                input.value = maxValue;
+                input.disabled = true;
+            } else {
+                input.disabled = false;
+                if (parseInt(input.value || '0', 10) > maxValue) {
+                    input.value = 0;
+                }
+            }
+        });
+        updateRefundPayments();
+    }
+
+    document.getElementById('refund-type')?.addEventListener('change', updateRefundMode);
+    document.querySelectorAll('input[name^="qty_"]').forEach((input) => {
+        input.addEventListener('input', updateRefundPayments);
+        input.addEventListener('change', updateRefundPayments);
+    });
+    bindRefundPaymentInputs();
+    updateRefundMode();
+</script>
+{% endblock %}

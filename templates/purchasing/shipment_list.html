@@ -1,0 +1,64 @@
+﻿{% extends "base.html" %}
+{% block title %}Поступления{% endblock %}
+{% block page_title %}Поступления{% endblock %}
+{% block page_subtitle %}{{ store.name }}{% endblock %}
+
+{% block content %}
+<div class="card purchasing-list-toolbar">
+    <div>
+        <h3>Журнал поступлений</h3>
+        <div class="help-text">Все поставки по магазину с быстрым переходом к деталям.</div>
+    </div>
+    {% if can_create %}
+        <div class="card-actions">
+            <a class="btn" href="{% url 'purchasing:create' store.id %}">Создать поступление</a>
+        </div>
+    {% endif %}
+</div>
+
+<div class="card purchasing-list-card">
+    <div class="table-wrap purchasing-list-table-wrap">
+        <table class="table purchasing-list-table">
+            <thead>
+                <tr>
+                    <th class="col-id">Поставка</th>
+                    <th class="col-status">Статус</th>
+                    <th>Поставщик</th>
+                    <th class="col-date">Создано</th>
+                    <th class="col-action"></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for shipment in shipments %}
+                    <tr>
+                        <td class="col-id">
+                            <span class="shipment-id">#{{ shipment.id }}</span>
+                        </td>
+                        <td class="col-status">
+                            <span class="badge {% if shipment.status == 'confirmed' %}success{% else %}warning{% endif %}">
+                                {{ shipment.get_status_display|default:shipment.status }}
+                            </span>
+                        </td>
+                        <td>
+                            <div class="shipment-supplier">{{ shipment.supplier|default:"—" }}</div>
+                        </td>
+                        <td class="col-date">
+                            <span class="shipment-date">{{ shipment.created_at|date:"d.m.Y H:i" }}</span>
+                        </td>
+                        <td class="col-action">
+                            <a class="btn btn-secondary btn-xs" href="{% url 'purchasing:detail' store.id shipment.id %}">Открыть</a>
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="5">
+                            <div class="empty-state">Поступлений нет.</div>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}
+</div>
+{% endblock %}

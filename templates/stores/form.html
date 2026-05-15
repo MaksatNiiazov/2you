@@ -1,0 +1,37 @@
+﻿{% extends "base.html" %}
+{% block title %}Магазин{% endblock %}
+{% block page_title %}{% if mode == "create" %}Создать магазин{% else %}Редактировать магазин{% endif %}{% endblock %}
+{% block page_subtitle %}Данные магазина и склада{% endblock %}
+
+{% block content %}
+<div class="card">
+    <form method="post" class="form">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+            <div class="messages">
+                {% for error in form.non_field_errors %}
+                    <div class="message error">{{ error }}</div>
+                {% endfor %}
+            </div>
+        {% endif %}
+        {% for field in form %}
+            <div class="field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.help_text %}
+                    <div class="help-text">{{ field.help_text }}</div>
+                {% endif %}
+                {% for error in field.errors %}
+                    <div class="message error">{{ error }}</div>
+                {% endfor %}
+            </div>
+        {% endfor %}
+        <button class="btn" type="submit">Сохранить</button>
+    </form>
+</div>
+
+<div class="card">
+    <h3>Склад</h3>
+    <p class="help-text">Для каждого магазина создается один склад автоматически.</p>
+</div>
+{% endblock %}

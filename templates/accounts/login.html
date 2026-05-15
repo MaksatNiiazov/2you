@@ -1,0 +1,52 @@
+﻿{% load static %}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Вход — 2YOU System</title>
+    <link rel="stylesheet" href="{% static 'app.css' %}" />
+    <script>
+        (function () {
+            const stored = localStorage.getItem('theme');
+            const theme = stored === 'dark' ? 'dark' : 'light';
+            document.documentElement.setAttribute('data-theme', theme);
+        })();
+    </script>
+</head>
+<body class="auth-body">
+<div class="auth-shell">
+    <div class="card auth-card">
+        <div class="auth-brand">2YOU Retail</div>
+        <h1 class="auth-title">Вход</h1>
+        <p class="help-text">Введите логин и пароль для доступа к системе.</p>
+        {% if form.non_field_errors %}
+            <div class="messages">
+                {% for error in form.non_field_errors %}
+                    <div class="message error">{{ error }}</div>
+                {% endfor %}
+            </div>
+        {% endif %}
+        <form method="post" class="form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ next }}" />
+            <div class="field">
+                <label for="{{ form.username.id_for_label }}">Логин</label>
+                {{ form.username }}
+                {% for error in form.username.errors %}
+                    <div class="message error">{{ error }}</div>
+                {% endfor %}
+            </div>
+            <div class="field">
+                <label for="{{ form.password.id_for_label }}">Пароль</label>
+                {{ form.password }}
+                {% for error in form.password.errors %}
+                    <div class="message error">{{ error }}</div>
+                {% endfor %}
+            </div>
+            <button class="btn" type="submit">Войти</button>
+        </form>
+    </div>
+</div>
+</body>
+</html>

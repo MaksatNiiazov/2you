@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}История кассы{% endblock %}
+{% block page_title %}История операций — {{ store.name }}{% endblock %}
+{% block page_subtitle %}Продажи, возвраты и смены кассы{% endblock %}
+
+{% block content %}
+<div class="card mb-18 pos-history-filters">
+    <div class="pos-history-filters-head">
+        <div>
+            <h3>Фильтры</h3>
+            <div class="help-text">Быстрый поиск операций по дате, кассиру, чеку и типу события.</div>
+        </div>
+        <div class="pos-history-tags">
+            <span class="badge">Продажи</span>
+            <span class="badge">Возвраты</span>
+            <span class="badge">Смены кассы</span>
+        </div>
+    </div>
+    <form method="get" class="form">
+        <div class="grid three">
+            <div class="field">
+                <label>Дата с</label>
+                <input type="date" name="from" value="{{ date_from }}" />
+            </div>
+            <div class="field">
+                <label>Дата по</label>
+                <input type="date" name="to" value="{{ date_to }}" />
+            </div>
+            <div class="field">
+                <label>Кассир</label>
+                <select name="cashier">
+                    <option value="">Все</option>
+                    {% for cashier in cashiers %}
+                        <option value="{{ cashier.id }}" {% if cashier_id == cashier.id|stringformat:"s" %}selected{% endif %}>
+                            {{ cashier.label }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="field">
+                <label>Тип операции</label>
+                <select name="type">
+                    <option value="">Все</option>
+                    {% for code, label in operation_types %}
+                        <option value="{{ code }}" {% if selected_type == code %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="field">
+                <label>Номер чека</label>
+                <input type="number" name="receipt" min="1" value="{{ receipt_id }}" />
+            </div>
+            <div class="field">
+                <label>Поиск (чек или товар)</label>
+                <input type="text" name="q" value="{{ query }}" />
+            </div>
+        </div>
+        <div class="card-actions">
+            <button class="btn" type="submit">Применить</button>
+            <a class="btn btn-secondary" href="{% url 'pos:history' store.id %}">Сбросить</a>
+        </div>
+    </form>
+</div>
+
+{% if operations %}
+    <div class="card pos-history-table-card">
+        <div class="table-wrap">
+            <table class="table pos-history-table">
+                <thead>
+                    <tr>
+                        <th>Время</th>
+                        <th>Операция</th>
+                        <th>Кассир</th>
+                        <th>Смена</th>
+                        <th>Чек</th>
+                        <th>Сумма</th>
+                        <th>Статус</th>
+                        <th>Действие</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for op in operations %}
+                        <tr>
+                            <td>{{ op.timestamp }}</td>
+                            <td>
+                                <div class="pos-history-summary-left">
+                                    <span class="pos-history-icon" aria-hidden="true">
+                                        {% if op.type == "SALE" %}
+                                            <svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="6" width="17" height="12" rx="2.5" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.3" stroke="currentColor" stroke-width="1.8"/></svg>
+                                        {% elif op.type == "REFUND" %}
+                                            <svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14M11 6l-6 6 6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                        {% elif op.type == "RECEIPT_CANCELLATION" %}
+                                            <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.8"/><path d="M9 9l6 6M15 9l-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                        {% elif op.type == "CASH_DESK_OPEN" %}
+                                            <svg viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                        {% elif op.type == "CASH_DESK_CLOSE" %}
+                                            <svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                        {% else %}
+                                            <svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14M12 5v14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                        {% endif %}
+                                    </span>
+                                    <div>
+                                        <strong>{{ op.type_label }}</strong>
+                                        <div class="help-text">{{ op.operation_id }}</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td>{{ op.user|default:"—" }}</td>
+                            <td>№{{ op.cash_desk.id|default:"—" }}</td>
+                            <td>{% if op.receipt_id %}#{{ op.receipt_id }}{% else %}—{% endif %}</td>
+                            <td>
+                                {% if op.type == "SALE" or op.type == "REFUND" %}
+                                    {{ op.totals.total }}
+                                {% elif op.type == "RECEIPT_CANCELLATION" %}
+                                    {{ op.receipt_total }}
+                                {% else %}
+                                    —
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if op.receipt_status_label %}
+                                    <span class="badge">{{ op.receipt_status_label }}</span>
+                                {% elif op.type == "CASH_DESK_OPEN" %}
+                                    <span class="badge success">Открыта</span>
+                                {% elif op.type == "CASH_DESK_CLOSE" %}
+                                    <span class="badge danger">Закрыта</span>
+                                {% else %}
+                                    —
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if op.receipt_id %}
+                                    <a class="btn btn-secondary btn-xs" href="{% url 'pos:receipt' store.id op.receipt_id %}">Чек</a>
+                                {% else %}
+                                    <span class="help-text">—</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}
+{% else %}
+    <div class="card">
+        <div class="empty-state">Нет операций по выбранным фильтрам.</div>
+    </div>
+{% endif %}
+{% endblock %}

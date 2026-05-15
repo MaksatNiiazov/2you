@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}Администрирование{% endblock %}
+{% block page_title %}Администрирование{% endblock %}
+{% block page_subtitle %}Настройки магазинов, сотрудников, ролей и доступов{% endblock %}
+
+{% block content %}
+{% if can_stores or can_employees or can_roles or can_role_assignment or can_admin %}
+<div class="administration-hub">
+    <div class="administration-hub-groups">
+        <section class="administration-group">
+            <div class="administration-group-title">Оргструктура</div>
+            <div class="administration-list">
+                {% if can_stores %}
+                    <a class="administration-row" href="{% url 'stores:list' %}">
+                        <span class="administration-row-main">
+                            <span class="administration-row-head">
+                                <span class="administration-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><path d="M3.5 9.5h17M6 9.5V6a2.5 2.5 0 0 1 2.5-2.5h7A2.5 2.5 0 0 1 18 6v3.5M6 9.5h12v11H6v-11Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                                </span>
+                                <strong>Магазины</strong>
+                            </span>
+                            <span class="help-text">Филиалы, склады и параметры магазинов.</span>
+                        </span>
+                        <span class="administration-row-action">Перейти</span>
+                    </a>
+                {% endif %}
+
+                {% if can_employees %}
+                    <a class="administration-row" href="{% url 'employees:list' %}">
+                        <span class="administration-row-main">
+                            <span class="administration-row-head">
+                                <span class="administration-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3" stroke="currentColor" stroke-width="1.8"/><path d="M5 19c1.2-3 3.8-4.5 7-4.5s5.8 1.5 7 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                </span>
+                                <strong>Сотрудники</strong>
+                            </span>
+                            <span class="help-text">Пользователи, профили и доступные магазины.</span>
+                        </span>
+                        <span class="administration-row-action">Перейти</span>
+                    </a>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="administration-group">
+            <div class="administration-group-title">Доступ и безопасность</div>
+            <div class="administration-list">
+                {% if can_roles %}
+                    <a class="administration-row" href="{% url 'rbac:role_list' %}">
+                        <span class="administration-row-main">
+                            <span class="administration-row-head">
+                                <span class="administration-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><path d="M12 3.5 5.5 6.5v5.3c0 3.5 2.4 6.7 6.5 8.7 4.1-2 6.5-5.2 6.5-8.7V6.5L12 3.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                                </span>
+                                <strong>Роли и права</strong>
+                            </span>
+                            <span class="help-text">Создание, редактирование, дублирование и архив ролей.</span>
+                        </span>
+                        <span class="administration-row-action">Открыть</span>
+                    </a>
+                {% endif %}
+
+                {% if can_role_assignment %}
+                    <a class="administration-row" href="{% url 'rbac:user_roles_list' %}">
+                        <span class="administration-row-main">
+                            <span class="administration-row-head">
+                                <span class="administration-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8" r="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M4.5 18c.9-2.3 2.8-3.5 4.5-3.5S12.6 15.7 13.5 18M15 8h5M17.5 5.5v5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                </span>
+                                <strong>Назначение ролей</strong>
+                            </span>
+                            <span class="help-text">Привязка ролей к сотрудникам и проверка effective permission.</span>
+                        </span>
+                        <span class="administration-row-action">Открыть</span>
+                    </a>
+                {% endif %}
+
+                {% if can_admin %}
+                    <a class="administration-row" href="{% url 'admin:index' %}">
+                        <span class="administration-row-main">
+                            <span class="administration-row-head">
+                                <span class="administration-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/></svg>
+                                </span>
+                                <strong>Админ-панель</strong>
+                            </span>
+                            <span class="help-text">Расширенные системные настройки.</span>
+                        </span>
+                        <span class="administration-row-action">Открыть</span>
+                    </a>
+                {% endif %}
+            </div>
+        </section>
+    </div>
+</div>
+{% else %}
+<div class="card">
+    <div class="empty-state">Нет доступных разделов администрирования.</div>
+</div>
+{% endif %}
+{% endblock %}
+

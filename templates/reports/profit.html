@@ -1,0 +1,61 @@
+﻿{% extends "base.html" %}
+{% block title %}Прибыль{% endblock %}
+{% block page_title %}Прибыль{% endblock %}
+{% block page_subtitle %}Продажи и маржинальность{% endblock %}
+
+{% block content %}
+<div class="card">
+    <form method="get" class="form">
+        <div class="field">
+            <label>С</label>
+            <input type="date" name="from" value="{{ date_from }}" />
+        </div>
+        <div class="field">
+            <label>По</label>
+            <input type="date" name="to" value="{{ date_to }}" />
+        </div>
+        <div class="field">
+            <label>Магазин</label>
+            <div class="badge">{{ store.name }}</div>
+        </div>
+        <div class="card-actions">
+            <button class="btn" type="submit">Показать</button>
+            <button class="btn btn-secondary" name="export" value="1">Экспорт в Excel</button>
+        </div>
+    </form>
+</div>
+
+<div class="card">
+    <div class="stat-card mb-12">
+        <div class="stat-label">Итого прибыль</div>
+        <div class="stat-value">{{ total_profit }}</div>
+    </div>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Чек</th>
+                <th>Товар</th>
+                <th>Кол-во</th>
+                <th>Цена продажи</th>
+                <th>Цена закупки</th>
+                <th>Прибыль</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+                <tr>
+                    <td>{{ row.0 }}</td>
+                    <td>{{ row.1 }}</td>
+                    <td>{{ row.2 }}</td>
+                    <td>{{ row.3 }}</td>
+                    <td>{{ row.4 }}</td>
+                    <td>{{ row.5 }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="6">Нет данных</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% include "components/pagination.html" %}
+</div>
+{% endblock %}

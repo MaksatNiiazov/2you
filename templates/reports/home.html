@@ -1,0 +1,115 @@
+﻿{% extends "base.html" %}
+{% block title %}Отчеты{% endblock %}
+{% block page_title %}Отчеты{% endblock %}
+{% block page_subtitle %}Быстрый доступ к аналитике{% endblock %}
+
+{% block content %}
+<div class="reports-hub">
+    <div class="reports-hub-groups">
+        <section class="reports-group">
+            <div class="reports-group-title">Продажи</div>
+            <div class="reports-list">
+                <a class="reports-row" href="{% url 'reports:monthly_sales' %}">
+                    <span class="reports-row-main">
+                        <span class="reports-row-head">
+                            <span class="reports-row-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none"><path d="M4 19h16M7 16V9m5 7V5m5 11v-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                            </span>
+                            <strong>Продажи по месяцам</strong>
+                        </span>
+                        <span class="help-text">Выручка, чеки и средний чек по месяцам.</span>
+                    </span>
+                    <span class="reports-row-action">Открыть</span>
+                </a>
+                <a class="reports-row" href="{% url 'reports:weekday_sales' %}">
+                    <span class="reports-row-main">
+                        <span class="reports-row-head">
+                            <span class="reports-row-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="15" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M8 3v4M16 3v4M4 10h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                            </span>
+                            <strong>Продажи по дням недели</strong>
+                        </span>
+                        <span class="help-text">Сравнение выручки по дням недели.</span>
+                    </span>
+                    <span class="reports-row-action">Открыть</span>
+                </a>
+                <a class="reports-row" href="{% url 'reports:daily_dynamics' %}">
+                    <span class="reports-row-main">
+                        <span class="reports-row-head">
+                            <span class="reports-row-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none"><path d="M4 16l5-5 4 3 7-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 10V6h-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                            </span>
+                            <strong>Дневная динамика</strong>
+                        </span>
+                        <span class="help-text">Продажи внутри выбранного месяца.</span>
+                    </span>
+                    <span class="reports-row-action">Открыть</span>
+                </a>
+                <a class="reports-row" href="{% url 'reports:daily_cash' %}">
+                    <span class="reports-row-main">
+                        <span class="reports-row-head">
+                            <span class="reports-row-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="6" width="17" height="12" rx="2.5" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.3" stroke="currentColor" stroke-width="1.8"/></svg>
+                            </span>
+                            <strong>Дневная касса</strong>
+                        </span>
+                        <span class="help-text">Продажи за выбранную дату и магазин.</span>
+                    </span>
+                    <span class="reports-row-action">Открыть</span>
+                </a>
+            </div>
+        </section>
+
+        <section class="reports-group">
+            <div class="reports-group-title">Финансы и оплаты</div>
+            <div class="reports-list">
+                {% if can_view_purchase_price %}
+                    <a class="reports-row" href="{% url 'reports:profit' %}">
+                        <span class="reports-row-main">
+                            <span class="reports-row-head">
+                                <span class="reports-row-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none"><path d="M4 19h16M6.5 15.5l4-4 3 2.5 4.5-5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </span>
+                                <strong>Прибыль</strong>
+                            </span>
+                            <span class="help-text">Маржинальность по продажам.</span>
+                        </span>
+                        <span class="reports-row-action">Открыть</span>
+                    </a>
+                {% endif %}
+                <a class="reports-row" href="{% url 'reports:payment' %}">
+                    <span class="reports-row-main">
+                        <span class="reports-row-head">
+                            <span class="reports-row-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="6" width="17" height="12" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 10h17" stroke="currentColor" stroke-width="1.8"/></svg>
+                            </span>
+                            <strong>Оплаты</strong>
+                        </span>
+                        <span class="help-text">Продажи по способам оплаты.</span>
+                    </span>
+                    <span class="reports-row-action">Открыть</span>
+                </a>
+            </div>
+        </section>
+
+        <section class="reports-group">
+            <div class="reports-group-title">Склад</div>
+            <div class="reports-list">
+                <a class="reports-row" href="{% url 'reports:inventory' %}">
+                    <span class="reports-row-main">
+                        <span class="reports-row-head">
+                            <span class="reports-row-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none"><path d="M4 8l8-4 8 4-8 4-8-4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 8v8l8 4 8-4V8" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                            </span>
+                            <strong>Остатки</strong>
+                        </span>
+                        <span class="help-text">Текущие складские остатки.</span>
+                    </span>
+                    <span class="reports-row-action">Открыть</span>
+                </a>
+            </div>
+        </section>
+    </div>
+</div>
+{% endblock %}
+

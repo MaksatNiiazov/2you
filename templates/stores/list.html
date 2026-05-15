@@ -1,0 +1,69 @@
+﻿{% extends "base.html" %}
+{% block title %}Магазины{% endblock %}
+{% block page_title %}Магазины{% endblock %}
+{% block page_subtitle %}Управление филиалами{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-actions">
+        <a class="btn" href="{% url 'stores:create' %}">Создать магазин</a>
+    </div>
+</div>
+
+<div class="card">
+    <form method="get" class="form">
+        <div class="field">
+            <label>Бизнес</label>
+            <select name="business_id">
+                <option value="">Все</option>
+                {% for business in businesses %}
+                    <option value="{{ business.id }}" {% if selected_business and selected_business.id == business.id %}selected{% endif %}>
+                        {{ business.name }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <button class="btn" type="submit">Показать</button>
+    </form>
+</div>
+
+<div class="card">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Магазин</th>
+                <th>Бизнес</th>
+                <th>Адрес</th>
+                <th>Часовой пояс</th>
+                <th>Активен</th>
+                <th>Склад</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for store in stores %}
+                <tr>
+                    <td>{{ store.name }}</td>
+                    <td>{{ store.business.name }}</td>
+                    <td>{{ store.address }}</td>
+                    <td>{{ store.timezone }}</td>
+                    <td>
+                        {% if store.is_active %}
+                            <span class="badge success">Активен</span>
+                        {% else %}
+                            <span class="badge danger">Отключен</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ store.warehouse.name }}</td>
+                    <td>
+                        <a class="btn btn-secondary btn-xs" href="{% url 'stores:edit' store.id %}">Изменить</a>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="7">Магазинов нет.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}
+</div>
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}История кассы{% endblock %}
+{% block page_title %}История кассы{% endblock %}
+{% block page_subtitle %}Выберите магазин для просмотра операций{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h3>Выберите магазин</h3>
+    <div class="grid two">
+        {% for store in stores %}
+            <div class="card card-muted">
+                <strong>{{ store.name }}</strong>
+                <div class="help-text">{{ store.address }}</div>
+                <a class="btn" href="{% url 'pos:history' store.id %}">Открыть</a>
+            </div>
+        {% empty %}
+            <div class="empty-state">Нет доступных магазинов.</div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

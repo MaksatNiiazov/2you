@@ -1,0 +1,72 @@
+﻿{% extends "base.html" %}
+{% block title %}Дневная касса{% endblock %}
+{% block page_title %}Дневная касса{% endblock %}
+{% block page_subtitle %}Продажи за выбранную дату{% endblock %}
+
+{% block content %}
+<div class="card">
+    <form method="get" class="form">
+        <div class="field">
+            <label>Дата</label>
+            <input type="date" name="date" value="{{ date }}" />
+        </div>
+        <div class="field">
+            <label>Магазин</label>
+            <div class="badge">{{ store.name }}</div>
+        </div>
+        <div class="card-actions">
+            <button class="btn" type="submit">Показать</button>
+            <button class="btn btn-secondary" name="export" value="1">Экспорт в Excel</button>
+        </div>
+    </form>
+</div>
+
+<div class="card">
+    <div class="stat-card mb-12">
+        <div class="stat-label">Итого</div>
+        <div class="stat-value">{{ total }}</div>
+    </div>
+    <div class="grid three mt-12">
+        <div class="card card-muted">
+            <strong>Наличные</strong>
+            <div class="help-text">{{ totals.cash|default:0 }}</div>
+        </div>
+        <div class="card card-muted">
+            <strong>Карта</strong>
+            <div class="help-text">{{ totals.card|default:0 }}</div>
+        </div>
+        <div class="card card-muted">
+            <strong>Онлайн / QR</strong>
+            <div class="help-text">{{ totals.online|default:0 }}</div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Чек</th>
+                <th>Магазин</th>
+                <th>Метод</th>
+                <th>Сумма</th>
+                <th>Дата</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+                <tr>
+                    <td>{{ row.0 }}</td>
+                    <td>{{ row.1 }}</td>
+                    <td>{{ row.2 }}</td>
+                    <td>{{ row.3 }}</td>
+                    <td>{{ row.4 }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="5">Нет данных</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% include "components/pagination.html" %}
+</div>
+{% endblock %}

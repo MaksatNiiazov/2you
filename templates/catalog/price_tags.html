@@ -1,0 +1,887 @@
+{% extends "base.html" %}
+{% load l10n %}
+{% block title %}Ценники{% endblock %}
+{% block page_title %}Ценники{% endblock %}
+{% block page_subtitle %}Печать ценников и штрихкодов{% endblock %}
+
+{% block content %}
+<div class="grid two mb-18">
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h3>Настройки ценников</h3>
+                <div class="help-text">Шаблоны сохраняются отдельно для каждого магазина.</div>
+            </div>
+            <div class="card-actions">
+                <button class="btn btn-secondary" type="button" id="open-label-settings">Открыть настройки</button>
+            </div>
+        </div>
+        <form method="post" class="form">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="template_select" />
+            <div class="grid two">
+                <div class="field">
+                    <label>Активный шаблон</label>
+                    <select name="template_id">
+                        <option value="">Без шаблона (ручные настройки)</option>
+                        {% for template in templates %}
+                            <option value="{{ template.id }}" {% if selected_template and selected_template.id == template.id %}selected{% endif %}>
+                                {{ template.name }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="field">
+                    <label>Статус</label>
+                    <div class="badge">
+                        {% if selected_template %}
+                            {{ selected_template.name }}
+                        {% else %}
+                            Ручной режим
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            <div class="card-actions">
+                <button class="btn btn-secondary" type="submit">Применить шаблон</button>
+            </div>
+        </form>
+        {% if selected_template %}
+            <form method="post" class="card-actions mt-8">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="template_delete" />
+                <input type="hidden" name="template_id" value="{{ selected_template.id }}" />
+                <button class="btn btn-secondary btn-xs" type="submit">Удалить активный шаблон</button>
+            </form>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h3>Добавить товары</h3>
+                <div class="help-text">Поиск по штрихкоду или названию.</div>
+            </div>
+        </div>
+        <form method="post" class="form" id="price-tag-add-form">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="add" />
+            <div class="field">
+                <label>Поиск</label>
+                <input
+                    type="text"
+                    name="barcode"
+                    autofocus
+                    autocomplete="off"
+                    data-lookup-url="{% url 'catalog:price_tags_lookup' store.id %}"
+                    id="price-barcode-input"
+                />
+                <div class="help-text text-danger is-hidden" id="price-lookup-error"></div>
+                <div class="lookup-results is-hidden" id="price-lookup-results"></div>
+            </div>
+            <div class="grid two" id="qty-field">
+                <div class="field">
+                    <label>Количество</label>
+                    <input type="number" name="qty" id="price-tag-qty" min="1" step="1" value="1" />
+                </div>
+                <div class="field">
+                    <label>Валюта</label>
+                    <div class="badge">{{ currency_label }}</div>
+                </div>
+            </div>
+            <div class="help-text" id="qty-help">Количество можно уменьшать после добавления.</div>
+            <div class="card-actions">
+                <button class="btn" type="submit">Добавить</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal is-hidden" id="label-settings-modal" aria-hidden="true">
+    <div class="modal-backdrop" data-modal-close="true"></div>
+    <div class="modal-dialog">
+        <div class="card">
+            <div class="card-header">
+                <div>
+                    <h3>Настройки ценника</h3>
+                    <div class="help-text">Изменения применяются к предпросмотру сразу.</div>
+                </div>
+                <button class="btn btn-secondary btn-xs" type="button" data-modal-close="true">Закрыть</button>
+            </div>
+            <div class="label-settings-layout">
+                <div class="label-settings-form">
+                    <form method="post" class="form" id="price-tag-settings">
+                        {% csrf_token %}
+                        <input type="hidden" name="template_id" value="{% if selected_template %}{{ selected_template.id }}{% endif %}" />
+                        <input type="hidden" name="barcode_width_percent" value="{{ settings.barcode_width_percent|unlocalize }}" />
+                        <div class="settings-section">
+                            <div class="settings-title">Шаблон</div>
+                            <div class="field">
+                                <label>Название шаблона</label>
+                                <input
+                                    type="text"
+                                    name="template_name"
+                                    maxlength="120"
+                                    value="{% if selected_template %}{{ selected_template.name }}{% endif %}"
+                                    placeholder="Например: A4 40x30 склад"
+                                />
+                            </div>
+                            <div class="help-text">
+                                Сохраните как новый шаблон или обновите выбранный.
+                            </div>
+                        </div>
+                        <div class="settings-section">
+                            <div class="settings-title">Источник и размер</div>
+                            <div class="field">
+                                <label>Источник</label>
+                                <div class="inline">
+                                    <label class="inline">
+                                        <input type="radio" name="source" value="warehouse" {% if settings.source == "warehouse" %}checked{% endif %} />
+                                        <span>Склад</span>
+                                    </label>
+                                    <label class="inline">
+                                        <input type="radio" name="source" value="catalog" {% if settings.source == "catalog" %}checked{% endif %} />
+                                        <span>Каталог</span>
+                                    </label>
+                                </div>
+                                <div class="help-text">Склад — количество по остаткам, Каталог — вручную.</div>
+                            </div>
+                            <div class="field">
+                                <label>Размер ценника</label>
+                                <select name="preset" id="label-preset">
+                                    {% for key, preset in presets.items %}
+                                        <option value="{{ key }}" {% if settings.preset == key %}selected{% endif %}>
+                                            {{ preset.width }}×{{ preset.height }} мм
+                                        </option>
+                                    {% endfor %}
+                                    <option value="custom" {% if settings.preset == "custom" %}selected{% endif %}>Свой размер</option>
+                                </select>
+                            </div>
+                            <div class="grid two" id="custom-size-fields">
+                                <div class="field">
+                                    <label>Ширина, мм</label>
+                                    <input type="number" id="label-width" name="width_mm" min="20" max="120" step="0.5" value="{{ settings.width_mm|unlocalize }}" />
+                                </div>
+                                <div class="field">
+                                    <label>Высота, мм</label>
+                                    <input type="number" id="label-height" name="height_mm" min="15" max="100" step="0.5" value="{{ settings.height_mm|unlocalize }}" />
+                                </div>
+                            </div>
+                            <div class="grid two">
+                                <div class="field">
+                                    <label>Отступ между ценниками, мм</label>
+                                    <input type="number" id="label-gap" name="gap_mm" min="0" max="10" step="0.5" value="{{ settings.gap_mm|unlocalize }}" />
+                                </div>
+                                <div class="field">
+                                    <label>Поля страницы, мм</label>
+                                    <input type="number" id="label-margin" name="margin_mm" min="0" max="15" step="0.5" value="{{ settings.margin_mm|unlocalize }}" />
+                                </div>
+                            </div>
+                            <div class="grid two">
+                                <div class="field">
+                                    <label>Внутренний отступ, мм</label>
+                                    <input type="number" id="label-padding" name="label_padding_mm" min="0" max="6" step="0.1" value="{{ settings.label_padding_mm|unlocalize }}" />
+                                </div>
+                                <div class="field">
+                                    <label>Отступ между строками, мм</label>
+                                    <input type="number" id="content-gap" name="content_gap_mm" min="0" max="4" step="0.1" value="{{ settings.content_gap_mm|unlocalize }}" />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="settings-section">
+                            <div class="settings-title">Штрихкод</div>
+                            <div class="grid two">
+                                <div class="field">
+                                    <label>Высота штрихкода, мм</label>
+                                    <input type="number" id="barcode-height" name="barcode_height_mm" min="3" max="20" step="0.5" {% if settings.barcode_height_mm %}value="{{ settings.barcode_height_mm|unlocalize }}"{% endif %} placeholder="Авто" />
+                                </div>
+                                <div class="field">
+                                    <label>Ширина штрихкода, мм</label>
+                                    <input type="number" id="barcode-width-mm" name="barcode_width_mm" min="10" max="180" step="0.5" {% if settings.barcode_width_mm %}value="{{ settings.barcode_width_mm|unlocalize }}"{% endif %} placeholder="Авто" />
+                                </div>
+                            </div>
+                            <div class="help-text">Ширина и высота управляются независимо. Если ширина не указана, используется авто-ширина.</div>
+                        </div>
+                        <div class="settings-section">
+                            <div class="settings-title">Типографика</div>
+                            <div class="grid two">
+                                <div class="field">
+                                    <label>Название</label>
+                                    <input type="number" name="font_name_pt" min="0" max="24" step="0.5" {% if settings.font_name_pt %}value="{{ settings.font_name_pt|unlocalize }}"{% endif %} placeholder="Авто" />
+                                </div>
+                                <div class="field">
+                                    <label>Вариант</label>
+                                    <input type="number" name="font_variant_pt" min="0" max="24" step="0.5" {% if settings.font_variant_pt %}value="{{ settings.font_variant_pt|unlocalize }}"{% endif %} placeholder="Авто" />
+                                </div>
+                                <div class="field">
+                                    <label>Цена</label>
+                                    <input type="number" name="font_price_pt" min="0" max="32" step="0.5" {% if settings.font_price_pt %}value="{{ settings.font_price_pt|unlocalize }}"{% endif %} placeholder="Авто" />
+                                </div>
+                                <div class="field">
+                                    <label>Магазин</label>
+                                    <input type="number" name="font_store_pt" min="0" max="18" step="0.5" {% if settings.font_store_pt %}value="{{ settings.font_store_pt|unlocalize }}"{% endif %} placeholder="Авто" />
+                                </div>
+                                <div class="field">
+                                    <label>Валюта</label>
+                                    <input type="number" name="font_currency_pt" min="0" max="18" step="0.5" {% if settings.font_currency_pt %}value="{{ settings.font_currency_pt|unlocalize }}"{% endif %} placeholder="Авто" />
+                                </div>
+                                <div class="field">
+                                    <label>Код</label>
+                                    <input type="number" name="font_barcode_pt" min="0" max="18" step="0.5" {% if settings.font_barcode_pt %}value="{{ settings.font_barcode_pt|unlocalize }}"{% endif %} placeholder="Авто" />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="settings-section">
+                            <div class="settings-title">Элементы</div>
+                            <div class="toggle-grid">
+                                <label class="toggle-pill">
+                                    <input type="checkbox" name="show_store_name" {% if settings.show_store_name %}checked{% endif %} />
+                                    <span>Магазин</span>
+                                </label>
+                                <label class="toggle-pill">
+                                    <input type="checkbox" name="show_product_name" {% if settings.show_product_name %}checked{% endif %} />
+                                    <span>Название</span>
+                                </label>
+                                <label class="toggle-pill">
+                                    <input type="checkbox" name="show_variant" {% if settings.show_variant %}checked{% endif %} />
+                                    <span>Вариант</span>
+                                </label>
+                                <label class="toggle-pill">
+                                    <input type="checkbox" name="show_price" {% if settings.show_price %}checked{% endif %} />
+                                    <span>Цена</span>
+                                </label>
+                                <label class="toggle-pill">
+                                    <input type="checkbox" name="show_currency" {% if settings.show_currency %}checked{% endif %} />
+                                    <span>Валюта</span>
+                                </label>
+                                <label class="toggle-pill">
+                                    <input type="checkbox" name="show_barcode_image" {% if settings.show_barcode_image %}checked{% endif %} />
+                                    <span>Штрихкод</span>
+                                </label>
+                                <label class="toggle-pill">
+                                    <input type="checkbox" name="show_barcode_text" {% if settings.show_barcode_text %}checked{% endif %} />
+                                    <span>Код</span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="card-actions settings-actions">
+                            <button class="btn btn-secondary" type="button" id="reset-label-settings">Сбросить</button>
+                            <button class="btn btn-secondary" type="submit" name="action" value="settings">Применить</button>
+                            <button class="btn btn-secondary" type="submit" name="action" value="template_create">Сохранить как новый</button>
+                            <button class="btn" type="submit" name="action" value="template_update" {% if not selected_template %}disabled{% endif %}>
+                                Обновить шаблон
+                            </button>
+                        </div>
+                    </form>
+                </div>
+                <div class="label-settings-preview">
+                    <div class="label-preview-card">
+                        <div class="help-text mb-8">Предпросмотр</div>
+                        <div class="help-text mb-8" id="preview-layout-meta"></div>
+                        <div
+                            class="label-preview"
+                            id="label-preview"
+                            data-store="{{ store.name }}"
+                            data-product="{% if preview_item %}{{ preview_item.variant.product.name }}{% else %}Товар{% endif %}"
+                            data-variant="{% if preview_item %}{{ preview_item.variant.color.name }} / {{ preview_item.variant.size.name }}{% else %}Цвет / Размер{% endif %}"
+                            data-price="{% if preview_item %}{{ preview_item.variant.sell_price }}{% else %}0{% endif %}"
+                            data-currency="{{ currency_label }}"
+                            data-barcode-width-percent="{{ settings.barcode_width_percent|unlocalize }}"
+                            style="--preview-width: {{ settings.width_mm|floatformat:1|unlocalize }}; --preview-height: {{ settings.height_mm|floatformat:1|unlocalize }}; --preview-barcode-height: {{ preview_barcode_height|floatformat:1|unlocalize }}; --preview-barcode-width: {{ settings.barcode_width_percent|unlocalize }}%; {% if settings.barcode_width_mm %}--preview-barcode-width-mm: {{ settings.barcode_width_mm|floatformat:1|unlocalize }};{% endif %} --preview-padding-mm: {{ settings.label_padding_mm|floatformat:1|unlocalize }}; --preview-content-gap-mm: {{ settings.content_gap_mm|floatformat:1|unlocalize }};"
+                        >
+                            <div class="label-preview-inner">
+                                <div class="label-preview-store" data-preview="store">{{ store.name }}</div>
+                                <div class="label-preview-name" data-preview="name">
+                                    {% if preview_item %}
+                                        {{ preview_item.variant.product.name }}
+                                    {% else %}
+                                        Товар
+                                    {% endif %}
+                                </div>
+                                <div class="label-preview-variant" data-preview="variant">
+                                    {% if preview_item %}
+                                        {{ preview_item.variant.color.name }} / {{ preview_item.variant.size.name }}
+                                    {% else %}
+                                        Цвет / Размер
+                                    {% endif %}
+                                </div>
+                                <div class="label-preview-barcode" data-preview="barcode">
+                                    {% if preview_item and preview_item.barcode_image %}
+                                        <img id="preview-barcode-img" src="{{ preview_item.barcode_image }}" alt="Barcode" />
+                                    {% else %}
+                                        <div class="label-preview-barcode-placeholder"></div>
+                                    {% endif %}
+                                </div>
+                                <div class="label-preview-code" data-preview="code">
+                                    {% if preview_item %}
+                                        {{ preview_item.barcode_display }}
+                                    {% else %}
+                                        000000000000
+                                    {% endif %}
+                                </div>
+                                <div class="label-preview-price" data-preview="price">
+                                    <span class="price-value">
+                                        {% if preview_item %}
+                                            {{ preview_item.variant.sell_price }}
+                                        {% else %}
+                                            0
+                                        {% endif %}
+                                    </span>
+                                    <span class="price-currency">{{ currency_label }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <div>
+            <h3>Выбранные ценники</h3>
+            <div class="help-text">Всего к печати: {{ total_labels }}</div>
+        </div>
+        <div class="card-actions">
+            {% if total_labels %}
+                <a class="btn" href="{% url 'catalog:price_tags_print' store.id %}" target="_blank" rel="noopener">
+                    Предпросмотр
+                </a>
+            {% else %}
+                <span class="btn btn-secondary is-disabled">Предпросмотр</span>
+            {% endif %}
+        </div>
+    </div>
+    {% if items %}
+        <form method="post" class="form">
+            {% csrf_token %}
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>
+                            <input type="checkbox" id="tags-select-all" aria-label="Выбрать все" />
+                        </th>
+                        <th>Товар</th>
+                        <th>Штрихкод</th>
+                        <th>Цена</th>
+                        <th>Остаток</th>
+                        <th>Количество</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in items %}
+                        <tr>
+                            <td>
+                                <input type="checkbox" name="selected" value="{{ item.barcode }}" />
+                            </td>
+                            <td>
+                                <strong>{{ item.variant.product.name }}</strong>
+                                <div class="help-text">{{ item.variant.color.name }} / {{ item.variant.size.name }}</div>
+                            </td>
+                            <td>{{ item.barcode_display }}</td>
+                            <td>{{ item.price }} {{ currency_label }}</td>
+                            <td>{{ item.stock }}</td>
+                            <td>
+                                <input
+                                    type="number"
+                                    name="qty_{{ item.barcode }}"
+                                    min="1"
+                                    max="{{ item.stock }}"
+                                    step="1"
+                                    value="{{ item.qty }}"
+                                />
+                            </td>
+                            <td>
+                                <button class="btn btn-secondary btn-xs" type="submit" name="remove" value="{{ item.barcode }}">
+                                    Убрать
+                                </button>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            <div class="card-actions">
+                <button class="btn" type="submit" name="action" value="update">Сохранить</button>
+                <button class="btn btn-secondary" type="submit" name="action" value="clear">Очистить</button>
+                <button
+                    class="btn"
+                    type="submit"
+                    formaction="{% url 'catalog:price_tags_bulk' store.id %}"
+                    formtarget="_blank"
+                >
+                    Печатать ценники
+                </button>
+            </div>
+        </form>
+        {% include "components/pagination.html" %}
+    {% else %}
+        <div class="empty-state">Нет выбранных товаров.</div>
+    {% endif %}
+</div>
+
+{{ presets|json_script:"label-presets" }}
+{{ default_settings|json_script:"label-defaults" }}
+<script>
+    (function () {
+        const input = document.getElementById('price-barcode-input');
+        const resultsEl = document.getElementById('price-lookup-results');
+        const errorEl = document.getElementById('price-lookup-error');
+        const form = document.getElementById('price-tag-add-form');
+        const qtyField = document.getElementById('qty-field');
+        const qtyHelp = document.getElementById('qty-help');
+        const presetSelect = document.getElementById('label-preset');
+        const customFields = document.getElementById('custom-size-fields');
+        const widthInput = document.getElementById('label-width');
+        const heightInput = document.getElementById('label-height');
+        const gapInput = document.getElementById('label-gap');
+        const marginInput = document.getElementById('label-margin');
+        const paddingInput = document.getElementById('label-padding');
+        const contentGapInput = document.getElementById('content-gap');
+        const barcodeHeightInput = document.getElementById('barcode-height');
+        const barcodeWidthMmInput = document.getElementById('barcode-width-mm');
+        const preview = document.getElementById('label-preview');
+        const layoutMeta = document.getElementById('preview-layout-meta');
+        const presetDataEl = document.getElementById('label-presets');
+        const presetData = presetDataEl ? JSON.parse(presetDataEl.textContent) : {};
+        const defaultDataEl = document.getElementById('label-defaults');
+        const defaultSettings = defaultDataEl ? JSON.parse(defaultDataEl.textContent) : null;
+        const sourceRadios = document.querySelectorAll('input[name="source"]');
+        const visibilityInputs = document.querySelectorAll('input[name^="show_"]');
+        const fontInputs = document.querySelectorAll('input[name^="font_"]');
+        const modal = document.getElementById('label-settings-modal');
+        const openModalBtn = document.getElementById('open-label-settings');
+        const resetBtn = document.getElementById('reset-label-settings');
+        if (!input || !resultsEl || !form) {
+            return;
+        }
+        let timer = null;
+        let lastResults = [];
+        let selectedBarcode = null;
+        let barcodeWidthPercentFallback = parseFloat(preview?.dataset.barcodeWidthPercent || '100');
+        if (Number.isNaN(barcodeWidthPercentFallback) || barcodeWidthPercentFallback <= 0) {
+            barcodeWidthPercentFallback = 100;
+        }
+
+        function updateSource() {
+            const active = document.querySelector('input[name="source"]:checked');
+            const isWarehouse = active && active.value === 'warehouse';
+            if (qtyField) {
+                qtyField.style.display = isWarehouse ? 'none' : 'grid';
+            }
+            if (qtyHelp) {
+                qtyHelp.textContent = isWarehouse
+                    ? 'Количество берется из остатка, можно уменьшить позже.'
+                    : 'Количество можно уменьшать после добавления.';
+            }
+        }
+
+        function updatePreset() {
+            if (!presetSelect || !customFields) {
+                return;
+            }
+            const isCustom = presetSelect.value === 'custom';
+            customFields.style.display = isCustom ? 'grid' : 'none';
+            if (!isCustom && presetData[presetSelect.value]) {
+                const preset = presetData[presetSelect.value];
+                if (widthInput) {
+                    widthInput.value = preset.width;
+                }
+                if (heightInput) {
+                    heightInput.value = preset.height;
+                }
+                if (gapInput) {
+                    gapInput.value = preset.gap;
+                }
+                if (marginInput) {
+                    marginInput.value = preset.margin;
+                }
+            }
+            updatePreview();
+        }
+
+        function isLikelyBarcode(value) {
+            return /^[0-9]+$/.test(value) && value.length >= 6;
+        }
+
+        function clearError() {
+            if (errorEl) {
+                errorEl.classList.add('is-hidden');
+                errorEl.textContent = '';
+            }
+        }
+
+        function showError(message) {
+            if (errorEl) {
+                errorEl.textContent = message;
+                errorEl.classList.remove('is-hidden');
+            }
+        }
+
+        function selectVariant(item, submit) {
+            selectedBarcode = item.barcode;
+            input.value = item.barcode;
+            resultsEl.classList.add('is-hidden');
+            resultsEl.innerHTML = '';
+            clearError();
+            if (submit) {
+                form.submit();
+            }
+        }
+
+        function renderResults(results, query) {
+            lastResults = results;
+            if (!results.length) {
+                resultsEl.innerHTML = '<div class="lookup-empty">Ничего не найдено.</div>';
+                resultsEl.classList.remove('is-hidden');
+                return;
+            }
+
+            const rows = results.map((item) => {
+                const barcodeLabel = item.barcode_display || item.barcode;
+                return `
+                    <tr>
+                        <td>${item.product}</td>
+                        <td>${item.color}</td>
+                        <td>${item.size}</td>
+                        <td>${barcodeLabel}</td>
+                        <td>${item.stock}</td>
+                        <td><button type="button" class="btn btn-secondary btn-xs" data-barcode="${item.barcode}">Выбрать</button></td>
+                    </tr>
+                `;
+            }).join('');
+
+            resultsEl.innerHTML = `
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Товар</th>
+                            <th>Цвет</th>
+                            <th>Размер</th>
+                            <th>Штрихкод</th>
+                            <th>Остаток</th>
+                            <th>Действие</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            `;
+            resultsEl.classList.remove('is-hidden');
+            resultsEl.querySelectorAll('button[data-barcode]').forEach((button) => {
+                button.addEventListener('click', () => {
+                    const barcode = button.getAttribute('data-barcode');
+                    const item = lastResults.find((row) => row.barcode === barcode);
+                    if (item) {
+                        selectVariant(item, true);
+                    }
+                });
+            });
+
+            if (isLikelyBarcode(query)) {
+                const exact = results.find((row) => row.barcode === query || row.barcode_display === query);
+                if (exact && results.length === 1) {
+                    selectVariant(exact, true);
+                }
+            }
+        }
+
+        function computeDefaultBarcodeHeight(height) {
+            const rawHeight = parseFloat(height);
+            if (Number.isNaN(rawHeight) || rawHeight <= 0) {
+                return 6;
+            }
+            const autoHeight = Math.min(16, Math.max(6, Math.round(rawHeight * 4) / 10));
+            return Math.round((autoHeight / 2) * 10) / 10;
+        }
+
+        function computePageLayout(width, height, gap, margin) {
+            const availableWidth = 210 - (margin * 2);
+            const availableHeight = 297 - (margin * 2);
+            if (availableWidth <= 0 || availableHeight <= 0 || width <= 0 || height <= 0) {
+                return { columns: 0, rows: 0, perPage: 0 };
+            }
+            const columns = Math.floor((availableWidth + gap) / (width + gap));
+            const rows = Math.floor((availableHeight + gap) / (height + gap));
+            if (columns <= 0 || rows <= 0) {
+                return { columns: 0, rows: 0, perPage: 0 };
+            }
+            return { columns, rows, perPage: columns * rows };
+        }
+
+        function setPreviewVisibility(key, isVisible) {
+            if (!preview) {
+                return;
+            }
+            const el = preview.querySelector(`[data-preview="${key}"]`);
+            if (!el) {
+                return;
+            }
+            el.style.display = isVisible ? '' : 'none';
+        }
+
+        function setPreviewVar(name, value) {
+            if (!preview) {
+                return;
+            }
+            if (!Number.isNaN(value) && value > 0) {
+                preview.style.setProperty(name, value);
+            } else {
+                preview.style.removeProperty(name);
+            }
+        }
+
+        function updatePreview() {
+            if (!preview) {
+                return;
+            }
+            const width = parseFloat(widthInput?.value || '0');
+            const height = parseFloat(heightInput?.value || '0');
+            const gap = parseFloat(gapInput?.value || '0');
+            const margin = parseFloat(marginInput?.value || '0');
+            const barcodeHeightRaw = parseFloat(barcodeHeightInput?.value || '');
+            const barcodeHeight = Number.isNaN(barcodeHeightRaw)
+                ? computeDefaultBarcodeHeight(height)
+                : barcodeHeightRaw;
+            const barcodeWidthMm = parseFloat(barcodeWidthMmInput?.value || '');
+            const labelPaddingRaw = parseFloat(paddingInput?.value || '');
+            const contentGapRaw = parseFloat(contentGapInput?.value || '');
+            const labelPadding = Number.isNaN(labelPaddingRaw) ? 2 : labelPaddingRaw;
+            const contentGap = Number.isNaN(contentGapRaw) ? 1.2 : contentGapRaw;
+            preview.style.setProperty('--preview-width', width || 40);
+            preview.style.setProperty('--preview-height', height || 30);
+            preview.style.setProperty('--preview-barcode-height', barcodeHeight);
+            if (!Number.isNaN(barcodeWidthMm) && barcodeWidthMm > 0) {
+                const scale = parseFloat(getComputedStyle(preview).getPropertyValue('--scale')) || 2.6;
+                preview.style.setProperty('--preview-barcode-width', `${(barcodeWidthMm * scale).toFixed(2)}px`);
+                preview.style.setProperty('--preview-barcode-width-mm', barcodeWidthMm);
+            } else {
+                preview.style.setProperty('--preview-barcode-width', `${barcodeWidthPercentFallback}%`);
+                preview.style.removeProperty('--preview-barcode-width-mm');
+            }
+            preview.style.setProperty('--preview-padding-mm', labelPadding);
+            preview.style.setProperty('--preview-content-gap-mm', contentGap);
+            if (layoutMeta) {
+                const layout = computePageLayout(width || 40, height || 30, Number.isNaN(gap) ? 0 : gap, Number.isNaN(margin) ? 0 : margin);
+                layoutMeta.textContent = layout.perPage > 0
+                    ? `Лист A4: ${layout.columns} × ${layout.rows} = ${layout.perPage} шт.`
+                    : 'Размеры не помещаются на лист A4.';
+            }
+
+            const showStore = document.querySelector('input[name="show_store_name"]')?.checked;
+            const showName = document.querySelector('input[name="show_product_name"]')?.checked;
+            const showVariant = document.querySelector('input[name="show_variant"]')?.checked;
+            const showPrice = document.querySelector('input[name="show_price"]')?.checked;
+            const showCurrency = document.querySelector('input[name="show_currency"]')?.checked;
+            const showBarcodeImage = document.querySelector('input[name="show_barcode_image"]')?.checked;
+            const showBarcodeText = document.querySelector('input[name="show_barcode_text"]')?.checked;
+            const nameSize = parseFloat(document.querySelector('input[name="font_name_pt"]')?.value || '');
+            const variantSize = parseFloat(document.querySelector('input[name="font_variant_pt"]')?.value || '');
+            const priceSize = parseFloat(document.querySelector('input[name="font_price_pt"]')?.value || '');
+            const storeSize = parseFloat(document.querySelector('input[name="font_store_pt"]')?.value || '');
+            const currencySize = parseFloat(document.querySelector('input[name="font_currency_pt"]')?.value || '');
+            const barcodeTextSize = parseFloat(document.querySelector('input[name="font_barcode_pt"]')?.value || '');
+
+            setPreviewVisibility('store', !!showStore);
+            setPreviewVisibility('name', !!showName);
+            setPreviewVisibility('variant', !!showVariant);
+            setPreviewVisibility('barcode', !!showBarcodeImage);
+            setPreviewVisibility('code', !!showBarcodeText);
+            setPreviewVisibility('price', !!showPrice);
+            const currencyEl = preview.querySelector('.price-currency');
+            if (currencyEl) {
+                currencyEl.style.display = showCurrency && showPrice ? '' : 'none';
+            }
+            setPreviewVar('--preview-name', nameSize);
+            setPreviewVar('--preview-variant', variantSize);
+            setPreviewVar('--preview-price', priceSize);
+            setPreviewVar('--preview-store', storeSize);
+            setPreviewVar('--preview-currency', currencySize);
+            setPreviewVar('--preview-barcode-text', barcodeTextSize);
+        }
+
+        function setInputValue(input, value) {
+            if (!input) {
+                return;
+            }
+            if (value === null || value === undefined || value === '') {
+                input.value = '';
+                return;
+            }
+            input.value = value;
+        }
+
+        function applySettings(settings) {
+            if (!settings) {
+                return;
+            }
+            if (presetSelect) {
+                presetSelect.value = settings.preset || presetSelect.value;
+            }
+            setInputValue(widthInput, settings.width_mm);
+            setInputValue(heightInput, settings.height_mm);
+            setInputValue(gapInput, settings.gap_mm);
+            setInputValue(marginInput, settings.margin_mm);
+            setInputValue(paddingInput, settings.label_padding_mm);
+            setInputValue(contentGapInput, settings.content_gap_mm);
+            setInputValue(barcodeHeightInput, settings.barcode_height_mm || '');
+            setInputValue(barcodeWidthMmInput, settings.barcode_width_mm || '');
+            const parsedPercent = parseFloat(settings.barcode_width_percent);
+            if (!Number.isNaN(parsedPercent) && parsedPercent > 0) {
+                barcodeWidthPercentFallback = parsedPercent;
+            }
+            sourceRadios.forEach((radio) => {
+                radio.checked = radio.value === settings.source;
+            });
+            const checkboxMap = {
+                show_store_name: settings.show_store_name,
+                show_product_name: settings.show_product_name,
+                show_variant: settings.show_variant,
+                show_price: settings.show_price,
+                show_currency: settings.show_currency,
+                show_barcode_image: settings.show_barcode_image,
+                show_barcode_text: settings.show_barcode_text,
+            };
+            Object.entries(checkboxMap).forEach(([name, value]) => {
+                const checkbox = document.querySelector(`input[name="${name}"]`);
+                if (checkbox) {
+                    checkbox.checked = !!value;
+                }
+            });
+            setInputValue(document.querySelector('input[name="font_name_pt"]'), settings.font_name_pt || '');
+            setInputValue(document.querySelector('input[name="font_variant_pt"]'), settings.font_variant_pt || '');
+            setInputValue(document.querySelector('input[name="font_price_pt"]'), settings.font_price_pt || '');
+            setInputValue(document.querySelector('input[name="font_store_pt"]'), settings.font_store_pt || '');
+            setInputValue(document.querySelector('input[name="font_currency_pt"]'), settings.font_currency_pt || '');
+            setInputValue(document.querySelector('input[name="font_barcode_pt"]'), settings.font_barcode_pt || '');
+            updateSource();
+            updatePreset();
+            updatePreview();
+        }
+
+        function fetchResults(value) {
+            const url = input.dataset.lookupUrl;
+            if (!url) {
+                return;
+            }
+            fetch(`${url}?q=${encodeURIComponent(value)}`)
+                .then((response) => response.json())
+                .then((data) => {
+                    renderResults(data.results || [], value);
+                })
+                .catch(() => {
+                    resultsEl.classList.add('is-hidden');
+                });
+        }
+
+        input.addEventListener('input', () => {
+            const value = input.value.trim();
+            selectedBarcode = null;
+            clearError();
+            if (!value) {
+                resultsEl.classList.add('is-hidden');
+                resultsEl.innerHTML = '';
+                lastResults = [];
+                return;
+            }
+            if (timer) {
+                clearTimeout(timer);
+            }
+            timer = setTimeout(() => fetchResults(value), 200);
+        });
+
+        form.addEventListener('submit', (event) => {
+            const value = input.value.trim();
+            if (!value) {
+                showError('Введите штрихкод или название.');
+                event.preventDefault();
+                return;
+            }
+            if (selectedBarcode && selectedBarcode === value) {
+                return;
+            }
+            const exact = lastResults.find((row) => row.barcode === value || row.barcode_display === value);
+            if (exact) {
+                selectedBarcode = exact.barcode;
+                input.value = exact.barcode;
+                return;
+            }
+            showError('Выберите товар из списка.');
+            event.preventDefault();
+        });
+
+        updateSource();
+        updatePreset();
+        updatePreview();
+        sourceRadios.forEach((radio) => {
+            radio.addEventListener('change', updateSource);
+        });
+        if (presetSelect) {
+            presetSelect.addEventListener('change', updatePreset);
+        }
+        [widthInput, heightInput, gapInput, marginInput, barcodeHeightInput, barcodeWidthMmInput, paddingInput, contentGapInput].forEach((input) => {
+            if (!input) {
+                return;
+            }
+            input.addEventListener('input', updatePreview);
+        });
+        visibilityInputs.forEach((input) => {
+            input.addEventListener('change', updatePreview);
+        });
+        fontInputs.forEach((input) => {
+            input.addEventListener('input', updatePreview);
+        });
+
+        function openModal() {
+            if (!modal) {
+                return;
+            }
+            modal.classList.remove('is-hidden');
+            modal.setAttribute('aria-hidden', 'false');
+            document.body.style.overflow = 'hidden';
+            setTimeout(() => {
+                widthInput?.focus();
+            }, 0);
+        }
+
+        function closeModal() {
+            if (!modal) {
+                return;
+            }
+            modal.classList.add('is-hidden');
+            modal.setAttribute('aria-hidden', 'true');
+            document.body.style.overflow = '';
+        }
+
+        if (openModalBtn) {
+            openModalBtn.addEventListener('click', openModal);
+        }
+        if (modal) {
+            modal.querySelectorAll('[data-modal-close]').forEach((button) => {
+                button.addEventListener('click', closeModal);
+            });
+        }
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && modal && !modal.classList.contains('is-hidden')) {
+                closeModal();
+            }
+        });
+
+        if (resetBtn) {
+            resetBtn.addEventListener('click', () => {
+                applySettings(defaultSettings);
+            });
+        }
+
+        const selectAll = document.getElementById('tags-select-all');
+        if (selectAll) {
+            selectAll.addEventListener('change', () => {
+                document.querySelectorAll('input[name="selected"]').forEach((checkbox) => {
+                    checkbox.checked = selectAll.checked;
+                });
+            });
+        }
+    })();
+</script>
+{% endblock %}

@@ -1,0 +1,20 @@
+﻿{% extends "base.html" %}
+{% block title %}Инвентаризация{% endblock %}
+{% block page_title %}Инвентаризация{% endblock %}
+{% block page_subtitle %}Выберите магазин для инвентаризации{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="grid two">
+        {% for store in stores %}
+            <div class="card card-muted">
+                <strong>{{ store.name }}</strong>
+                <div class="help-text">{{ store.address }}</div>
+                <a class="btn" href="{% url 'inventory:list' store.id %}">Открыть</a>
+            </div>
+        {% empty %}
+            <div class="empty-state">Нет доступных магазинов.</div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

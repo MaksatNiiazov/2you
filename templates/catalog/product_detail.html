@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Товар{% endblock %}
+{% block page_title %}Товар - {{ product.name }}{% endblock %}
+{% block page_subtitle %}{{ store.name }}{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <div>
+            <h3>{{ product.name }}</h3>
+            <div class="help-text">ID: {{ product.id }}</div>
+        </div>
+        <div class="card-actions">
+            {% if can_manage_product or can_manage_variant %}
+                <a class="btn" href="{% url 'catalog:product_edit' store.id product.id %}">Редактировать</a>
+            {% endif %}
+            <a class="btn btn-secondary" href="{% url 'catalog:list' %}">К каталогу</a>
+        </div>
+    </div>
+    {% if product.description %}
+        <p class="help-text">{{ product.description }}</p>
+    {% else %}
+        <p class="help-text">Описание не задано.</p>
+    {% endif %}
+    <div class="grid {% if can_view_owner %}three{% else %}two{% endif %}">
+        {% if can_view_owner %}
+            <div>
+                <div class="help-text">Владелец</div>
+                <div>{{ product.owner_admin|default:"—" }}</div>
+            </div>
+        {% endif %}
+        <div>
+            <div class="help-text">Статус</div>
+            {% if product.is_active %}
+                <span class="badge success">Активен</span>
+            {% else %}
+                <span class="badge danger">Неактивен</span>
+            {% endif %}
+        </div>
+        <div>
+            <div class="help-text">Варианты</div>
+            <div>{{ variant_total }}</div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <h3>Изображения товара</h3>
+    {% if product_images %}
+        <div class="image-preview">
+            {% for image in product_images %}
+                <img class="image-thumb" src="{{ image.image.url }}" alt="{{ product.name }}" />
+            {% endfor %}
+        </div>
+    {% else %}
+        <p class="help-text">Изображения не добавлены.</p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h3>Изображения по цветам</h3>
+    {% if color_sets %}
+        {% for color_set in color_sets %}
+            <div class="mb-12">
+                <strong>{{ color_set.color.name }}</strong>
+                <div class="image-preview">
+                    {% for image in color_set.images.all %}
+                        <img class="image-thumb" src="{{ image.image.url }}" alt="{{ color_set.color.name }}" />
+                    {% empty %}
+                        <div class="help-text">Нет изображений.</div>
+                    {% endfor %}
+                </div>
+            </div>
+        {% endfor %}
+    {% else %}
+        <p class="help-text">Изображения по цветам не добавлены.</p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h3>Варианты</h3>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Цвет</th>
+                <th>Размер</th>
+                <th>Штрихкод</th>
+                <th>Цена продажи</th>
+                {% if can_view_purchase %}
+                    <th>Цена закупки</th>
+                {% endif %}
+                <th>Статус</th>
+                <th>Действие</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for variant in variants %}
+                <tr>
+                    <td>{{ variant.color.name }}</td>
+                    <td>{{ variant.size.name }}</td>
+                    <td>{{ variant.barcode }}</td>
+                    <td>{{ variant.sell_price }}</td>
+                    {% if can_view_purchase %}
+                        <td>{{ variant.purchase_price|default:"—" }}</td>
+                    {% endif %}
+                    <td>
+                        {% if variant.is_active %}
+                            <span class="badge success">Активен</span>
+                        {% else %}
+                            <span class="badge danger">Неактивен</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if can_manage_variant %}
+                            <a class="btn btn-secondary btn-xs" href="{% url 'catalog:product_edit' store.id product.id %}#variant-{{ variant.id }}">
+                                Редактировать
+                            </a>
+                        {% else %}
+                            <span class="help-text">—</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="{% if can_view_purchase %}7{% else %}6{% endif %}">Нет вариантов.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% include "components/pagination.html" %}
+</div>
+{% endblock %}

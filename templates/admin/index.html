@@ -1,0 +1,149 @@
+{% extends "admin/base.html" %}
+{% load i18n %}
+{% load unfold %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
+
+{% block branding %}
+    {% include "unfold/helpers/site_branding.html" %}
+{% endblock %}
+
+{% block content %}
+    <div class="flex flex-col gap-6 mb-6">
+        {% component "unfold/components/card.html" %}
+            <div class="flex flex-col lg:flex-row lg:items-start gap-3">
+                <div>
+                    <div class="flex items-center gap-2 mb-1">
+                        <span class="material-symbols-outlined text-base-400 text-3xl leading-none">dashboard</span>
+                        <span class="text-sm text-font-subtle-light dark:text-font-subtle-dark">Обзор</span>
+                    </div>
+                    {% component "unfold/components/title.html" %}
+                        Оперативный дашборд
+                    {% endcomponent %}
+                    {% component "unfold/components/text.html" %}
+                        Актуально на {{ dashboard_today|date:"d.m.Y" }}. Ключевые показатели, риски и последние операции.
+                    {% endcomponent %}
+                </div>
+                {% if dashboard_quick_actions %}
+                    <div class="lg:ml-auto grid grid-cols-1 sm:grid-cols-2 gap-2 w-full lg:w-auto lg:min-w-[360px]">
+                        {% for action in dashboard_quick_actions %}
+                            <a
+                                href="{{ action.url }}"
+                                class="border border-base-200 rounded-default px-3 py-2 hover:bg-base-50 dark:border-base-800 dark:hover:bg-base-800 flex items-center gap-2"
+                            >
+                                <span class="material-symbols-outlined text-base-400 text-2xl leading-none">{{ action.icon }}</span>
+                                <span class="text-sm text-font-important-light dark:text-font-important-dark">{{ action.title }}</span>
+                            </a>
+                        {% endfor %}
+                    </div>
+                {% elif dashboard_stats_compact %}
+                    <div class="lg:ml-auto grid grid-cols-1 gap-2 w-full lg:w-auto lg:min-w-[300px]">
+                        {% for row in dashboard_stats_compact %}
+                            <div class="border border-base-200 rounded-default px-3 py-2 dark:border-base-800 flex items-center gap-2">
+                                <span class="text-sm text-font-subtle-light dark:text-font-subtle-dark">{{ row.label }}</span>
+                                <strong class="ml-auto text-font-important-light dark:text-font-important-dark">{{ row.value }}</strong>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            </div>
+        {% endcomponent %}
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            {% for item in dashboard_kpis %}
+                {% component "unfold/components/card.html" %}
+                    <div class="flex items-center gap-2 mb-2">
+                        <span class="material-symbols-outlined text-base-400 text-2xl leading-none">{{ item.icon }}</span>
+                        <span class="text-sm font-semibold text-font-subtle-light dark:text-font-subtle-dark">{{ item.title }}</span>
+                    </div>
+                    {% component "unfold/components/title.html" %}
+                        {{ item.value }}
+                        <span class="text-base text-font-subtle-light dark:text-font-subtle-dark">{{ item.suffix }}</span>
+                    {% endcomponent %}
+                {% endcomponent %}
+            {% endfor %}
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            {% component "unfold/components/card.html" with title="Контроль состояния" %}
+                <div class="grid grid-cols-1 gap-2">
+                    {% for row in dashboard_health_items %}
+                        <div class="border border-base-200 rounded-default px-3 py-2 dark:border-base-800 flex items-center gap-3">
+                            <span class="material-symbols-outlined text-base-400 text-2xl leading-none">{{ row.icon }}</span>
+                            <span class="text-sm text-font-subtle-light dark:text-font-subtle-dark">{{ row.label }}</span>
+                            <strong class="ml-auto text-font-important-light dark:text-font-important-dark">{{ row.value }}</strong>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endcomponent %}
+
+            {% component "unfold/components/card.html" with title="Низкие остатки" %}
+                <div class="overflow-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="text-left border-b border-base-200 dark:border-base-800">
+                                <th class="py-2 pr-2">Товар</th>
+                                <th class="py-2 pr-2">Вариант</th>
+                                <th class="py-2 pr-2">Магазин</th>
+                                <th class="py-2 text-right">Остаток</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in dashboard_low_stock_items %}
+                                <tr class="border-b border-base-100 dark:border-base-900">
+                                    <td class="py-2 pr-2">{{ row.product.name }}</td>
+                                    <td class="py-2 pr-2">{{ row.color.name }} / {{ row.size.name }}</td>
+                                    <td class="py-2 pr-2">{{ row.store.name }}</td>
+                                    <td class="py-2 text-right">
+                                        {% if row.on_hand_qty <= 0 %}
+                                            <span class="text-red-600 dark:text-red-400 font-semibold">{{ row.on_hand_qty }}</span>
+                                        {% elif row.on_hand_qty <= dashboard_low_stock_threshold %}
+                                            <span class="text-amber-600 dark:text-amber-400 font-semibold">{{ row.on_hand_qty }}</span>
+                                        {% else %}
+                                            {{ row.on_hand_qty }}
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% empty %}
+                                <tr>
+                                    <td class="py-3 text-font-subtle-light dark:text-font-subtle-dark" colspan="4">Позиции с низким остатком не найдены.</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% endcomponent %}
+        </div>
+
+        {% component "unfold/components/card.html" with title="Последние операции" %}
+            <div class="overflow-auto">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="text-left border-b border-base-200 dark:border-base-800">
+                            <th class="py-2 pr-2">Время</th>
+                            <th class="py-2 pr-2">Тип</th>
+                            <th class="py-2 pr-2">Объект</th>
+                            <th class="py-2 pr-2">Контекст</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in dashboard_recent_activity %}
+                            <tr class="border-b border-base-100 dark:border-base-900">
+                                <td class="py-2 pr-2 whitespace-nowrap">{{ row.created_at|date:"d.m.Y H:i" }}</td>
+                                <td class="py-2 pr-2">{{ row.type }}</td>
+                                <td class="py-2 pr-2">
+                                    <a href="{{ row.url }}" class="text-primary-600 dark:text-primary-400 hover:underline">{{ row.label }}</a>
+                                </td>
+                                <td class="py-2 pr-2">{{ row.place }}</td>
+                            </tr>
+                        {% empty %}
+                            <tr>
+                                <td class="py-3 text-font-subtle-light dark:text-font-subtle-dark" colspan="4">Операций пока нет.</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endcomponent %}
+    </div>
+{% endblock %}

@@ -1,0 +1,49 @@
+﻿{% extends "base.html" %}
+{% block title %}Остатки{% endblock %}
+{% block page_title %}Остатки{% endblock %}
+{% block page_subtitle %}Текущие остатки по магазинам{% endblock %}
+
+{% block content %}
+<div class="card">
+    <form method="get" class="form">
+        <div class="field">
+            <label>Магазин</label>
+            <div class="badge">{{ store.name }}</div>
+        </div>
+        <div class="card-actions">
+            <button class="btn" type="submit">Показать</button>
+            <button class="btn btn-secondary" name="export" value="1">Экспорт в Excel</button>
+        </div>
+    </form>
+</div>
+
+<div class="card">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Магазин</th>
+                <th>Товар</th>
+                <th>Цвет</th>
+                <th>Размер</th>
+                <th>Остаток</th>
+                <th>Цена</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+                <tr>
+                    <td>{{ row.0 }}</td>
+                    <td>{{ row.1 }}</td>
+                    <td>{{ row.2 }}</td>
+                    <td>{{ row.3 }}</td>
+                    <td>{{ row.4 }}</td>
+                    <td>{{ row.5 }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="6">Нет данных</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% include "components/pagination.html" %}
+</div>
+{% endblock %}

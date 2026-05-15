@@ -1,0 +1,256 @@
+{% extends "base.html" %}
+{% load app_tags %}
+{% block title %}{% if mode == "create" %}Создать роль{% else %}Изменить роль{% endif %}{% endblock %}
+{% block page_title %}{% if mode == "create" %}Создать роль{% else %}Изменить роль{% endif %}{% endblock %}
+{% block page_subtitle %}Гибкая настройка capability и action-прав{% endblock %}
+
+{% block content %}
+<form method="post" class="form">
+    {% csrf_token %}
+    <div class="card rbac-toolbar rbac-editor-toolbar mb-16">
+        <div class="card-actions">
+            <div class="rbac-primary-actions">
+                <button class="btn" type="submit">Сохранить</button>
+                <a class="btn btn-secondary" href="{% url 'rbac:role_list' %}{% if selected_business %}?business_id={{ selected_business.id }}{% endif %}">Назад</a>
+            </div>
+            <div class="rbac-role-metrics">
+                <span class="badge">Модулей: <strong id="rbac-visible-groups">0</strong></span>
+                <span class="badge">Прав выбрано: <strong id="rbac-selected-count">0</strong>/<span id="rbac-total-count">0</span></span>
+            </div>
+            <div class="field rbac-search-field rbac-search-field-wide">
+                <label>Поиск прав</label>
+                <input type="search" id="rbac-capability-search" placeholder="POS, скидки, отчеты, остатки..." />
+            </div>
+            <div class="rbac-quick-actions">
+                <button class="btn btn-secondary btn-xs" type="button" id="rbac-check-visible">Выбрать видимые</button>
+                <button class="btn btn-secondary btn-xs" type="button" id="rbac-uncheck-visible">Снять видимые</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="grid two">
+        <div class="card">
+            <h3>Основные параметры</h3>
+            <div class="field">
+                <label for="{{ form.business.id_for_label }}">Бизнес</label>
+                {{ form.business }}
+                {% for error in form.business.errors %}
+                    <div class="message error">{{ error }}</div>
+                {% endfor %}
+            </div>
+            <div class="field">
+                <label for="{{ form.name.id_for_label }}">Название</label>
+                {{ form.name }}
+                {% for error in form.name.errors %}
+                    <div class="message error">{{ error }}</div>
+                {% endfor %}
+            </div>
+            <div class="field">
+                <label for="{{ form.description.id_for_label }}">Описание</label>
+                {{ form.description }}
+                {% for error in form.description.errors %}
+                    <div class="message error">{{ error }}</div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Политики роли</h3>
+            <div class="field">
+                <label>Ownership mode</label>
+                {{ form.ownership_mode }}
+                {% for error in form.ownership_mode.errors %}
+                    <div class="message error">{{ error }}</div>
+                {% endfor %}
+            </div>
+            <div class="field">
+                <label>Scope отчетов</label>
+                {{ form.report_scope }}
+                {% for error in form.report_scope.errors %}
+                    <div class="message error">{{ error }}</div>
+                {% endfor %}
+            </div>
+            <label class="toggle-pill">
+                {{ form.can_view_product_owner }}
+                <span>Можно видеть владельца товара</span>
+            </label>
+            <label class="toggle-pill">
+                {{ form.can_assign_product_owner }}
+                <span>Можно назначать владельца товара</span>
+            </label>
+        </div>
+    </div>
+
+    <div class="card rbac-permissions-card">
+        <h3>Права по модулям</h3>
+        <div class="help-text">Включайте capability верхнего уровня и action-права там, где требуется точная настройка.</div>
+        <div class="rbac-group-grid mt-12" id="rbac-groups">
+            {% for group in groups %}
+                <div class="settings-section rbac-group-card" data-rbac-group data-search="{{ group.title|lower }} {% for capability in group.capabilities %}{{ capability.title|lower }} {{ capability.description|lower }} {% for action in capability.actions %}{{ action.title|lower }} {% endfor %} {% endfor %}">
+                    <div class="rbac-group-head">
+                        <div class="settings-title">{{ group.title }}</div>
+                        <div class="rbac-group-head-actions">
+                            <span class="badge" data-rbac-group-counter>0/0</span>
+                            <button class="btn btn-secondary btn-xs" type="button" data-rbac-group-check>Все</button>
+                            <button class="btn btn-secondary btn-xs" type="button" data-rbac-group-clear>Сброс</button>
+                        </div>
+                    </div>
+                    <div class="rbac-capability-list">
+                        {% for capability in group.capabilities %}
+                            <div class="rbac-capability-item" data-rbac-capability-item>
+                                <label class="toggle-pill rbac-capability-pill">
+                                    {{ form|form_field:capability.field }}
+                                    <span>{{ capability.title }}</span>
+                                </label>
+                                <div class="help-text">{{ capability.description }}</div>
+                                {% if capability.actions %}
+                                    <div class="rbac-action-grid">
+                                        {% for action in capability.actions %}
+                                            <label class="toggle-pill rbac-action-pill">
+                                                {{ form|form_field:action.field }}
+                                                <span>{{ action.title }}</span>
+                                            </label>
+                                        {% endfor %}
+                                    </div>
+                                {% endif %}
+                            </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+        <div id="rbac-group-empty" class="empty-state is-hidden mt-12">По фильтру прав ничего не найдено.</div>
+    </div>
+
+    {% if form.non_field_errors %}
+        <div class="message error">{{ form.non_field_errors }}</div>
+    {% endif %}
+</form>
+
+<script>
+    (function () {
+        const form = document.querySelector('form.form');
+        const input = document.getElementById('rbac-capability-search');
+        const checkVisibleBtn = document.getElementById('rbac-check-visible');
+        const uncheckVisibleBtn = document.getElementById('rbac-uncheck-visible');
+        const totalCountEl = document.getElementById('rbac-total-count');
+        const selectedCountEl = document.getElementById('rbac-selected-count');
+        const visibleGroupsEl = document.getElementById('rbac-visible-groups');
+        const groups = Array.from(document.querySelectorAll('[data-rbac-group]'));
+        const empty = document.getElementById('rbac-group-empty');
+        if (!form || !input || !groups.length) {
+            return;
+        }
+
+        const allCheckboxes = Array.from(form.querySelectorAll('[data-rbac-group] input[type="checkbox"]'));
+
+        function activeGroupCheckboxes(group) {
+            return Array.from(group.querySelectorAll('input[type="checkbox"]')).filter((checkbox) => !checkbox.disabled);
+        }
+
+        function setChecked(items, value) {
+            items.forEach((checkbox) => {
+                checkbox.checked = value;
+            });
+        }
+
+        function updateCounters() {
+            const total = allCheckboxes.length;
+            const checked = allCheckboxes.filter((checkbox) => checkbox.checked).length;
+            if (totalCountEl) {
+                totalCountEl.textContent = String(total);
+            }
+            if (selectedCountEl) {
+                selectedCountEl.textContent = String(checked);
+            }
+            groups.forEach((group) => {
+                const groupBoxes = activeGroupCheckboxes(group);
+                const groupChecked = groupBoxes.filter((checkbox) => checkbox.checked).length;
+                const counter = group.querySelector('[data-rbac-group-counter]');
+                if (counter) {
+                    counter.textContent = `${groupChecked}/${groupBoxes.length}`;
+                }
+            });
+        }
+
+        function applyVisibleBulk(value) {
+            groups.forEach((group) => {
+                if (!group.classList.contains('is-hidden')) {
+                    setChecked(activeGroupCheckboxes(group), value);
+                }
+            });
+            updateCounters();
+        }
+
+        groups.forEach((group) => {
+            const checkButton = group.querySelector('[data-rbac-group-check]');
+            const clearButton = group.querySelector('[data-rbac-group-clear]');
+            if (checkButton) {
+                checkButton.addEventListener('click', () => {
+                    setChecked(activeGroupCheckboxes(group), true);
+                    updateCounters();
+                });
+            }
+            if (clearButton) {
+                clearButton.addEventListener('click', () => {
+                    setChecked(activeGroupCheckboxes(group), false);
+                    updateCounters();
+                });
+            }
+
+            const capabilityItems = Array.from(group.querySelectorAll('[data-rbac-capability-item]'));
+            capabilityItems.forEach((item) => {
+                const capabilityCheckbox = item.querySelector('.rbac-capability-pill input[type="checkbox"]');
+                const actionCheckboxes = Array.from(item.querySelectorAll('.rbac-action-grid input[type="checkbox"]'));
+                if (!capabilityCheckbox || !actionCheckboxes.length) {
+                    return;
+                }
+                capabilityCheckbox.addEventListener('change', () => {
+                    setChecked(actionCheckboxes, capabilityCheckbox.checked);
+                    updateCounters();
+                });
+                actionCheckboxes.forEach((actionCheckbox) => {
+                    actionCheckbox.addEventListener('change', () => {
+                        if (actionCheckbox.checked && !capabilityCheckbox.checked) {
+                            capabilityCheckbox.checked = true;
+                        }
+                        updateCounters();
+                    });
+                });
+            });
+        });
+
+        function applyFilter() {
+            const term = (input.value || '').trim().toLowerCase();
+            let visible = 0;
+            groups.forEach((group) => {
+                const haystack = group.dataset.search || '';
+                const show = !term || haystack.includes(term);
+                group.classList.toggle('is-hidden', !show);
+                if (show) {
+                    visible += 1;
+                }
+            });
+            if (visibleGroupsEl) {
+                visibleGroupsEl.textContent = String(visible);
+            }
+            if (empty) {
+                empty.classList.toggle('is-hidden', visible > 0);
+            }
+            updateCounters();
+        }
+        input.addEventListener('input', applyFilter);
+        if (checkVisibleBtn) {
+            checkVisibleBtn.addEventListener('click', () => applyVisibleBulk(true));
+        }
+        if (uncheckVisibleBtn) {
+            uncheckVisibleBtn.addEventListener('click', () => applyVisibleBulk(false));
+        }
+        allCheckboxes.forEach((checkbox) => {
+            checkbox.addEventListener('change', updateCounters);
+        });
+        applyFilter();
+        updateCounters();
+    })();
+</script>
+{% endblock %}

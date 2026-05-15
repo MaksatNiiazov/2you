@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+{% block title %}Склад — Списание{% endblock %}
+{% block page_title %}Списание — {{ store.name }}{% endblock %}
+{% block page_subtitle %}Списание товаров по причине порчи, потерь или истечения срока{% endblock %}
+
+{% block content %}
+<div class="card">
+    <form method="post" class="form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add" />
+        <div class="field">
+            <label>Поиск (штрихкод или название)</label>
+            <input type="text" name="barcode" autofocus autocomplete="off" data-lookup-url="{% url 'warehouse:lookup' store.id %}" id="writeoff-barcode-input" />
+            <div class="help-text text-danger is-hidden" id="writeoff-lookup-error"></div>
+            <div class="lookup-results is-hidden" id="writeoff-lookup-results"></div>
+        </div>
+        <div class="field">
+            <label>Количество</label>
+            <input type="number" name="qty" value="1" min="1" />
+        </div>
+        <div class="card-actions">
+            <button class="btn" type="submit">Добавить</button>
+        </div>
+    </form>
+</div>
+
+<div class="card">
+    <form method="post" class="form">
+        {% csrf_token %}
+        <h3>Позиции для списания</h3>
+        <p class="help-text">Чтобы удалить позицию, установите количество 0 и нажмите "Обновить".</p>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Товар</th>
+                    <th>Цвет</th>
+                    <th>Размер</th>
+                    <th>Штрихкод</th>
+                    <th>Остаток</th>
+                    <th>Кол-во</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                    <tr>
+                        <td>{{ row.variant.product.name }}</td>
+                        <td>{{ row.variant.color.name }}</td>
+                        <td>{{ row.variant.size.name }}</td>
+                        <td>{{ row.barcode_display }}</td>
+                        <td>{{ row.variant.on_hand_qty }}</td>
+                        <td><input type="number" name="qty_{{ row.variant.id }}" value="{{ row.qty }}" min="0" /></td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="6">Позиции не добавлены.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <div class="field mt-12">
+            <label>Причина списания</label>
+            <textarea name="reason" rows="3" placeholder="Например: порча, истекший срок, пересортица"></textarea>
+        </div>
+        <div class="card-actions">
+            <button class="btn btn-secondary" name="action" value="update" type="submit">Обновить</button>
+            <button class="btn btn-secondary" name="action" value="clear" type="submit">Очистить</button>
+            <button class="btn btn-danger" name="action" value="confirm" type="submit" onclick="return confirm('Подтвердить списание?');">Подтвердить списание</button>
+        </div>
+    </form>
+</div>
+
+<script>
+    (function () {
+        const input = document.getElementById('writeoff-barcode-input');
+        const resultsEl = document.getElementById('writeoff-lookup-results');
+        const errorEl = document.getElementById('writeoff-lookup-error');
+        const form = input?.closest('form');
+        if (!input || !resultsEl || !form) {
+            return;
+        }
+        let timer = null;
+        let lastResults = [];
+        let selectedBarcode = null;
+
+        function isLikelyBarcode(value) {
+            return /^[0-9]+$/.test(value) && value.length >= 6;
+        }
+
+        function clearError() {
+            if (errorEl) {
+                errorEl.classList.add('is-hidden');
+                errorEl.textContent = '';
+            }
+        }
+
+        function showError(message) {
+            if (errorEl) {
+                errorEl.textContent = message;
+                errorEl.classList.remove('is-hidden');
+            }
+        }
+
+        function selectVariant(item, submit) {
+            selectedBarcode = item.barcode;
+            input.value = item.barcode;
+            resultsEl.classList.add('is-hidden');
+            resultsEl.innerHTML = '';
+            clearError();
+            if (submit) {
+                form.submit();
+            }
+        }
+
+        function renderResults(results, query) {
+            lastResults = results;
+            if (!results.length) {
+                resultsEl.innerHTML = '<div class="lookup-empty">Ничего не найдено.</div>';
+                resultsEl.classList.remove('is-hidden');
+                return;
+            }
+
+            const rows = results.map((item) => {
+                const barcodeLabel = item.barcode_display || item.barcode;
+                return `
+                    <tr>
+                        <td>${item.product}</td>
+                        <td>${item.color}</td>
+                        <td>${item.size}</td>
+                        <td>${barcodeLabel}</td>
+                        <td>${item.stock}</td>
+                        <td><button type="button" class="btn btn-secondary" data-barcode="${item.barcode}">Выбрать</button></td>
+                    </tr>
+                `;
+            }).join('');
+
+            resultsEl.innerHTML = `
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Товар</th>
+                            <th>Цвет</th>
+                            <th>Размер</th>
+                            <th>Штрихкод</th>
+                            <th>Остаток</th>
+                            <th>Действие</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            `;
+            resultsEl.classList.remove('is-hidden');
+            resultsEl.querySelectorAll('button[data-barcode]').forEach((button) => {
+                button.addEventListener('click', () => {
+                    const barcode = button.getAttribute('data-barcode');
+                    const item = lastResults.find((row) => row.barcode === barcode);
+                    if (item) {
+                        selectVariant(item, true);
+                    }
+                });
+            });
+
+            if (isLikelyBarcode(query)) {
+                const exact = results.find((row) => row.barcode === query || row.barcode_display === query);
+                if (exact && results.length === 1) {
+                    selectVariant(exact, true);
+                }
+            }
+        }
+
+        function fetchResults(value) {
+            const url = input.dataset.lookupUrl;
+            if (!url) {
+                return;
+            }
+            fetch(`${url}?q=${encodeURIComponent(value)}`)
+                .then((response) => response.json())
+                .then((data) => {
+                    renderResults(data.results || [], value);
+                })
+                .catch(() => {
+                    resultsEl.classList.add('is-hidden');
+                });
+        }
+
+        input.addEventListener('input', () => {
+            const value = input.value.trim();
+            selectedBarcode = null;
+            clearError();
+            if (!value) {
+                resultsEl.classList.add('is-hidden');
+                resultsEl.innerHTML = '';
+                lastResults = [];
+                return;
+            }
+            if (timer) {
+                clearTimeout(timer);
+            }
+            timer = setTimeout(() => fetchResults(value), 200);
+        });
+
+        form.addEventListener('submit', (event) => {
+            const value = input.value.trim();
+            if (!value) {
+                showError('Введите штрихкод или название.');
+                event.preventDefault();
+                return;
+            }
+            if (selectedBarcode && selectedBarcode === value) {
+                return;
+            }
+            const exact = lastResults.find((row) => row.barcode === value || row.barcode_display === value);
+            if (exact) {
+                selectedBarcode = exact.barcode;
+                input.value = exact.barcode;
+                return;
+            }
+            showError('Выберите товар из списка.');
+            event.preventDefault();
+        });
+    })();
+</script>
+{% endblock %}

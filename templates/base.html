@@ -1,0 +1,150 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{% block title %}2YOU System — Панель управления{% endblock %}</title>
+    <script>
+        (function () {
+            try {
+                const theme = localStorage.getItem('theme');
+                if (theme === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (error) {
+                // Ignore storage access errors.
+            }
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet" href="{% static 'app.css' %}" />
+</head>
+<body>
+<div class="app">
+    <aside class="sidebar">
+        <div class="brand">2YOU Retail</div>
+            <div class="nav">
+            <a class="nav-item {% if request.path == '/' %}active{% endif %}" href="{% url 'core:home' %}">Главная</a>
+            {% if active_store %}
+                {% if nav.pos or nav.cash_history %}
+                    <div class="nav-group {% if request.path|slice:':4' == '/pos' %}active{% endif %}">
+                        {% if nav.pos %}
+                            <a class="nav-item nav-group-title {% if request.path|slice:':4' == '/pos' and request.path|slice:':12' != '/pos/history' %}active{% endif %}" href="{% url 'pos:home' active_store.id %}">Касса</a>
+                        {% else %}
+                            <div class="nav-item nav-group-title">Касса</div>
+                        {% endif %}
+                        <div class="nav-submenu">
+                            {% if nav.cash_history %}
+                                <a class="nav-item nav-subitem {% if request.path|slice:':12' == '/pos/history' %}active{% endif %}" href="{% url 'pos:history' active_store.id %}">История кассы</a>
+                            {% endif %}
+                        </div>
+                    </div>
+                {% endif %}
+
+                {% if nav.warehouse or nav.purchases %}
+                    <div class="nav-group {% if request.path|slice:':10' == '/warehouse' or request.path|slice:':11' == '/purchasing' %}active{% endif %}">
+                        {% if nav.warehouse %}
+                            <a class="nav-item nav-group-title {% if request.path|slice:':10' == '/warehouse' %}active{% endif %}" href="{% url 'warehouse:home' active_store.id %}">Склад</a>
+                        {% else %}
+                            <div class="nav-item nav-group-title">Склад</div>
+                        {% endif %}
+                        <div class="nav-submenu">
+                            {% if nav.purchases %}
+                                <a class="nav-item nav-subitem {% if request.path|slice:':11' == '/purchasing' %}active{% endif %}" href="{% url 'purchasing:list' active_store.id %}">Поступления</a>
+                            {% endif %}
+                        </div>
+                    </div>
+                {% endif %}
+
+                {% if nav.catalog %}
+                    <a class="nav-item {% if request.path|slice:':8' == '/catalog' %}active{% endif %}" href="{% url 'catalog:home' %}">Каталог</a>
+                {% endif %}
+                {% if nav.reports %}
+                    <a class="nav-item {% if request.path|slice:':8' == '/reports' %}active{% endif %}" href="{% url 'reports:home' %}">Отчеты</a>
+                {% endif %}
+            {% endif %}
+            {% if nav.administration %}
+                <a class="nav-item {% if request.path|slice:':9' == '/settings' %}active{% endif %}" href="{% url 'core:administration' %}">Администрирование</a>
+            {% endif %}
+        </div>
+    </aside>
+    <div class="main">
+        <div class="topbar">
+            <div>
+                <div class="breadcrumbs">
+                    {% if request.path == '/' %}
+                        <span class="breadcrumb-current">Главная</span>
+                    {% else %}
+                        <a href="{% url 'core:home' %}">Главная</a>
+                        <span>/</span>
+                        <span class="breadcrumb-current">{% block page_title %}Панель управления{% endblock %}</span>
+                    {% endif %}
+                </div>
+                <div class="page-subtitle">{% block page_subtitle %}Выберите модуль для работы{% endblock %}</div>
+            </div>
+            <div class="inline">
+                {% if active_store %}
+                    <span class="badge">Магазин: {{ active_store.name }}</span>
+                    {% if can_switch_store %}
+                        <a class="btn btn-secondary theme-toggle" href="{% url 'core:store_select' %}">Сменить</a>
+                    {% elif store_switch_blocked %}
+                        <span class="btn btn-secondary theme-toggle is-disabled" title="Закройте смену кассы перед сменой магазина.">Сменить</span>
+                    {% endif %}
+                {% endif %}
+                <button class="btn btn-secondary theme-toggle" type="button" id="theme-toggle" aria-pressed="false">
+                    <span id="theme-label">Тема: Светлая</span>
+                </button>
+                {% if user.is_authenticated %}
+                    <span class="badge">{{ user.username }}</span>
+                    <a class="btn btn-secondary theme-toggle" href="{% url 'logout' %}">Выйти</a>
+                {% endif %}
+            </div>
+        </div>
+        <div class="content">
+            {% if messages %}
+                <div class="messages">
+                    {% for message in messages %}
+                        <div class="message {{ message.tags }}">{{ message }}</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+            {% block content %}{% endblock %}
+        </div>
+    </div>
+</div>
+<script>
+    (function () {
+        const storageKey = 'theme';
+        const root = document.documentElement;
+        const toggle = document.getElementById('theme-toggle');
+        const label = document.getElementById('theme-label');
+
+        function applyTheme(theme) {
+            root.setAttribute('data-theme', theme);
+            const isDark = theme === 'dark';
+            if (toggle) {
+                toggle.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+            }
+            if (label) {
+                label.textContent = isDark ? 'Тема: Темная' : 'Тема: Светлая';
+            }
+        }
+
+        const stored = localStorage.getItem(storageKey);
+        const initialTheme = stored === 'dark' ? 'dark' : 'light';
+        applyTheme(initialTheme);
+
+        if (toggle) {
+            toggle.addEventListener('click', () => {
+                const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+                localStorage.setItem(storageKey, next);
+                applyTheme(next);
+            });
+        }
+    })();
+</script>
+</body>
+</html>

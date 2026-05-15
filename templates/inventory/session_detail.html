@@ -1,0 +1,239 @@
+﻿{% extends "base.html" %}
+{% block title %}Инвентаризация{% endblock %}
+{% block page_title %}Сессия #{{ session.id }}{% endblock %}
+{% block page_subtitle %}{{ store.name }}{% endblock %}
+
+{% block content %}
+<div class="grid two">
+    <div class="card">
+        <h3>Сканирование</h3>
+        <p class="help-text">Статус: {{ session.get_status_display }}</p>
+        {% if session.status == "counting" and can_scan %}
+            <p class="help-text">Сканируйте штрихкоды, чтобы посчитать остаток.</p>
+            <form method="post" action="{% url 'inventory:scan' store.id session.id %}" class="form" id="inventory-scan-form">
+                {% csrf_token %}
+                <div class="field">
+                    <label>Поиск (штрихкод или название)</label>
+                    <input type="text" name="barcode" autofocus required autocomplete="off" data-lookup-url="{% url 'inventory:lookup' store.id session.id %}" id="inventory-barcode-input" />
+                    <div class="help-text text-danger is-hidden" id="inventory-lookup-error"></div>
+                    <div class="lookup-results is-hidden" id="inventory-lookup-results"></div>
+                </div>
+                <button class="btn" type="submit">Добавить</button>
+            </form>
+        {% else %}
+            <p class="help-text">Сканирование доступно только во время подсчета.</p>
+        {% endif %}
+    </div>
+    <div class="card">
+        <h3>Действия</h3>
+        <div class="card-actions">
+            {% if session.status == "counting" and can_submit %}
+                <form method="post" action="{% url 'inventory:submit' store.id session.id %}" class="form-inline">
+                    {% csrf_token %}
+                    <button class="btn" type="submit">Завершить</button>
+                </form>
+            {% endif %}
+            {% if session.status == "submitted" and can_accept %}
+                <form method="post" action="{% url 'inventory:accept' store.id session.id %}" class="form-inline">
+                    {% csrf_token %}
+                    <button class="btn btn-success" type="submit">Принять</button>
+                </form>
+            {% endif %}
+            {% if session.status == "submitted" and can_reject %}
+                <form method="post" action="{% url 'inventory:reject' store.id session.id %}" class="form-inline">
+                    {% csrf_token %}
+                    <div class="field">
+                        <label>Причина</label>
+                        <input type="text" name="reason" placeholder="Причина отклонения" />
+                    </div>
+                    <button class="btn btn-danger" type="submit">Отклонить</button>
+                </form>
+            {% endif %}
+            {% if session.status != "counting" and session.status != "submitted" %}
+                <span class="help-text">Действия недоступны для текущего статуса.</span>
+            {% endif %}
+        </div>
+    </div>
+    </div>
+</div>
+
+<div class="card">
+    <h3>Позиции</h3>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Товар</th>
+                <th>Цвет</th>
+                <th>Размер</th>
+                <th>Ожид.</th>
+                <th>Факт</th>
+                <th>Разница</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in items %}
+                <tr>
+                    <td>{{ item.variant.product.name }}</td>
+                    <td>{{ item.variant.color.name }}</td>
+                    <td>{{ item.variant.size.name }}</td>
+                    <td>{{ item.expected_qty }}</td>
+                    <td>{{ item.counted_qty }}</td>
+                    <td>{{ item.difference_qty }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="6">Позиции отсутствуют.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}
+</div>
+
+<script>
+    (function () {
+        const input = document.getElementById('inventory-barcode-input');
+        const resultsEl = document.getElementById('inventory-lookup-results');
+        const errorEl = document.getElementById('inventory-lookup-error');
+        const form = document.getElementById('inventory-scan-form');
+        if (!input || !resultsEl || !form) {
+            return;
+        }
+        let timer = null;
+        let lastResults = [];
+        let selectedBarcode = null;
+
+        function isLikelyBarcode(value) {
+            return /^[0-9]+$/.test(value) && value.length >= 6;
+        }
+
+        function clearError() {
+            if (errorEl) {
+                errorEl.classList.add('is-hidden');
+                errorEl.textContent = '';
+            }
+        }
+
+        function showError(message) {
+            if (errorEl) {
+                errorEl.textContent = message;
+                errorEl.classList.remove('is-hidden');
+            }
+        }
+
+        function selectVariant(item) {
+            selectedBarcode = item.barcode;
+            input.value = item.barcode;
+            resultsEl.classList.add('is-hidden');
+            resultsEl.innerHTML = '';
+            clearError();
+        }
+
+        function renderResults(results, query) {
+            lastResults = results;
+            if (!results.length) {
+                resultsEl.innerHTML = '<div class="lookup-empty">Ничего не найдено.</div>';
+                resultsEl.classList.remove('is-hidden');
+                return;
+            }
+
+            const rows = results.map((item) => {
+                const barcodeLabel = item.barcode_display || item.barcode;
+                return `
+                    <tr>
+                        <td>${item.product}</td>
+                        <td>${item.color}</td>
+                        <td>${item.size}</td>
+                        <td>${barcodeLabel}</td>
+                        <td>${item.stock}</td>
+                        <td><button type="button" class="btn btn-secondary" data-barcode="${item.barcode}">Выбрать</button></td>
+                    </tr>
+                `;
+            }).join('');
+
+            resultsEl.innerHTML = `
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Товар</th>
+                            <th>Цвет</th>
+                            <th>Размер</th>
+                            <th>Штрихкод</th>
+                            <th>Остаток</th>
+                            <th>Действие</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            `;
+            resultsEl.classList.remove('is-hidden');
+            resultsEl.querySelectorAll('button[data-barcode]').forEach((button) => {
+                button.addEventListener('click', () => {
+                    const barcode = button.getAttribute('data-barcode');
+                    const item = lastResults.find((row) => row.barcode === barcode);
+                    if (item) {
+                        selectVariant(item);
+                    }
+                });
+            });
+
+            if (isLikelyBarcode(query)) {
+                const exact = results.find((row) => row.barcode === query || row.barcode_display === query);
+                if (exact && results.length === 1) {
+                    selectVariant(exact);
+                    form.submit();
+                }
+            }
+        }
+
+        function fetchResults(value) {
+            const url = input.dataset.lookupUrl;
+            if (!url) {
+                return;
+            }
+            fetch(`${url}?q=${encodeURIComponent(value)}`)
+                .then((response) => response.json())
+                .then((data) => {
+                    renderResults(data.results || [], value);
+                })
+                .catch(() => {
+                    resultsEl.classList.add('is-hidden');
+                });
+        }
+
+        input.addEventListener('input', () => {
+            const value = input.value.trim();
+            selectedBarcode = null;
+            clearError();
+            if (!value) {
+                resultsEl.classList.add('is-hidden');
+                resultsEl.innerHTML = '';
+                lastResults = [];
+                return;
+            }
+            if (timer) {
+                clearTimeout(timer);
+            }
+            timer = setTimeout(() => fetchResults(value), 200);
+        });
+
+        form.addEventListener('submit', (event) => {
+            const value = input.value.trim();
+            if (!value) {
+                showError('Введите штрихкод или название.');
+                event.preventDefault();
+                return;
+            }
+            if (selectedBarcode && selectedBarcode === value) {
+                return;
+            }
+            const exact = lastResults.find((row) => row.barcode === value || row.barcode_display === value);
+            if (exact) {
+                selectedBarcode = exact.barcode;
+                input.value = exact.barcode;
+                return;
+            }
+            showError('Выберите товар из списка.');
+            event.preventDefault();
+        });
+    })();
+</script>
+{% endblock %}

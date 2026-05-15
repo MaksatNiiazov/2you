@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Склад{% endblock %}
+{% block page_title %}Склад{% endblock %}
+{% block page_subtitle %}Выберите магазин для работы со складом{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="grid two">
+        {% for store in stores %}
+            <div class="card card-muted">
+                <strong>{{ store.name }}</strong>
+                <div class="help-text">{{ store.address }}</div>
+                <a class="btn" href="{% url 'warehouse:home' store.id %}">Открыть</a>
+            </div>
+        {% empty %}
+            <div class="empty-state">Нет доступных магазинов.</div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}
