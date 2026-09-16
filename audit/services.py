@@ -13,6 +13,11 @@ def log_action(actor, action, entity, before=None, after=None, metadata=None, bu
     business_id = getattr(entity, "business_id", None)
     if business is not None:
         business_id = business.pk
+    elif business_id is None and hasattr(entity, "_meta"):
+        # Operations usually belong to a business through a store/document.
+        from core.admin_utils import resolve_business
+        resolved = resolve_business(entity)
+        business_id = resolved.pk if resolved else None
 
     AuditLog.objects.create(
         actor=actor,

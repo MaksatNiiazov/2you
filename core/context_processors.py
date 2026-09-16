@@ -1,5 +1,5 @@
-from core.permissions import user_has_any_business_permission
-from core.utils import is_cashdesk_open
+from core.permissions import has_perm
+from core.utils import get_accessible_stores, is_store_switch_blocked
 
 
 NAV_CODES = {
@@ -14,8 +14,19 @@ NAV_CODES = {
     ],
     "cash_history": ["pos.history.view", "pos.history.view_all"],
     "reports": ["reports.view"],
+    "inventory": ["inventory.session.start", "inventory.session.submit", "inventory.session.accept", "inventory.session.reject"],
     "administration": ["stores.manage", "employees.manage", "users.manage", "roles.manage", "admin.access"],
 }
+
+
+def build_navigation(user, *, store=None, business=None):
+    """Build navigation only for the currently selected store/business."""
+    if store is None and business is None:
+        return {key: False for key in NAV_CODES}
+    return {
+        key: any(has_perm(user, code, store=store, business=business) for code in codes)
+        for key, codes in NAV_CODES.items()
+    }
 
 
 def navigation(request):
@@ -28,12 +39,10 @@ def navigation(request):
             "store_switch_blocked": False,
         }
 
-    nav = {key: user_has_any_business_permission(user, codes) for key, codes in NAV_CODES.items()}
     active_store = getattr(request, "active_store", None)
-    store_switch_blocked = bool(
-        active_store and getattr(user, "is_superuser", False) and is_cashdesk_open(active_store)
-    )
-    can_switch_store = getattr(user, "is_superuser", False) and not store_switch_blocked
+    nav = build_navigation(user, store=active_store)
+    store_switch_blocked = is_store_switch_blocked(user)
+    can_switch_store = get_accessible_stores(user).count() > 1 and not store_switch_blocked
     return {
         "nav": nav,
         "active_store": active_store,

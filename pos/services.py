@@ -11,7 +11,10 @@ from core.exceptions import (
     ConflictError,
     InsufficientStockError,
     NotFoundError,
+    PermissionDenied,
 )
+from core.models import Store
+from core.utils import get_accessible_stores
 from notifications.services import enqueue_sale_notifications
 from catalog.models import ProductVariant
 from core.permissions import require_store_permission, user_has_store_permission
@@ -35,6 +38,7 @@ def _normalize_variant(item):
 
 
 def _require_refund_permission(actor, store, refund_type):
+    _require_store_access(actor, store)
     if refund_type == Refund.RefundType.FULL:
         if user_has_store_permission(actor, store, "pos.refund.full") or user_has_store_permission(
             actor,
@@ -43,6 +47,7 @@ def _require_refund_permission(actor, store, refund_type):
         ):
             return
         require_store_permission(actor, store, "pos.refund.full")
+        return
     if user_has_store_permission(actor, store, "pos.refund.partial") or user_has_store_permission(
         actor,
         store,
@@ -60,7 +65,57 @@ def _normalize_payment_method(value):
 
 
 def _quantize_money(value):
-    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    try:
+        value = Decimal(str(value))
+        if not value.is_finite() or value < 0 or value > Decimal("9999999999.99"):
+            raise ValueError
+        return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except (ValueError, ArithmeticError, TypeError) as exc:
+        raise ConflictError("Некорректная денежная сумма.") from exc
+
+
+def _require_store_access(actor, store):
+    if not actor or not actor.is_active or not get_accessible_stores(actor).filter(pk=store.pk).exists():
+        raise PermissionDenied("Нет доступа к магазину.")
+
+
+def _idempotency_key(value):
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not value.strip() or len(value) > 64:
+        raise ConflictError("Некорректный ключ запроса.")
+    return value
+
+
+def _positive_integer(value):
+    try:
+        number = Decimal(str(value))
+        if not number.is_finite() or number <= 0 or number != number.to_integral_value() or number > 2147483647:
+            raise ValueError
+        return int(number)
+    except (ValueError, ArithmeticError, TypeError) as exc:
+        raise ConflictError("Некорректное количество или идентификатор.") from exc
+
+
+def _aggregate_items(items, field):
+    rows = {}
+    for item in items:
+        item_id = _positive_integer(getattr(item.get(field), "pk", item.get(field)))
+        qty = _positive_integer(item.get("qty"))
+        if item_id not in rows:
+            rows[item_id] = {**item, field: item_id, "qty": qty}
+            if field == "variant":
+                rows[item_id]["_unit_prices"] = [item.get("unit_price")]
+        else:
+            row = rows[item_id]
+            if field == "variant":
+                old = _normalize_line_discount(row.get("line_discount_type"), row.get("line_discount_value"))
+                new = _normalize_line_discount(item.get("line_discount_type"), item.get("line_discount_value"))
+                if old != new:
+                    raise ConflictError("Повторные позиции должны иметь одинаковую скидку.")
+                row["_unit_prices"].append(item.get("unit_price"))
+            row["qty"] = _positive_integer(row["qty"] + qty)
+    return list(rows.values())
 
 
 def _normalize_discount(discount_type, discount_value):
@@ -70,13 +125,13 @@ def _normalize_discount(discount_type, discount_value):
         value = Decimal(discount_value or 0)
     except Exception as exc:  # pragma: no cover - defensive
         raise ConflictError('Некорректное значение скидки.') from exc
-    if value < 0:
+    if not value.is_finite() or value < 0:
         raise ConflictError('Скидка не может быть отрицательной.')
     if discount_type == SaleReceipt.DiscountType.PERCENTAGE and value > 100:
         raise ConflictError('Процент скидки не может превышать 100.')
     if discount_type not in {choice for choice, _ in SaleReceipt.DiscountType.choices}:
         raise ConflictError('Недопустимый тип скидки.')
-    return discount_type, value
+    return discount_type, _quantize_money(value)
 
 
 def _normalize_line_discount(discount_type, discount_value):
@@ -86,18 +141,20 @@ def _normalize_line_discount(discount_type, discount_value):
         value = Decimal(discount_value or 0)
     except Exception as exc:  # pragma: no cover - defensive
         raise ConflictError('Некорректное значение скидки по позиции.') from exc
-    if value < 0:
+    if not value.is_finite() or value < 0:
         raise ConflictError('Скидка по позиции не может быть отрицательной.')
     if discount_type == SaleItem.DiscountType.PERCENTAGE and value > 100:
         raise ConflictError('Процент скидки по позиции не может превышать 100.')
     if discount_type not in {choice for choice, _ in SaleItem.DiscountType.choices}:
         raise ConflictError('Недопустимый тип скидки по позиции.')
-    return discount_type, value
+    return discount_type, _quantize_money(value)
 
 
 @transaction.atomic
 def open_cash_desk(*, store, actor):
+    _require_store_access(actor, store)
     require_store_permission(actor, store, "pos.cashdesk.open")
+    Store.objects.select_for_update().get(pk=store.pk)
     if CashDeskSession.objects.filter(store=store, status=CashDeskSession.Status.OPEN).exists():
         raise AlreadyProcessedError('Касса уже открыта.')
 
@@ -108,8 +165,9 @@ def open_cash_desk(*, store, actor):
 
 @transaction.atomic
 def close_cash_desk(*, cash_desk, actor):
-    require_store_permission(actor, cash_desk.store, "pos.cashdesk.close")
     cash_desk = CashDeskSession.objects.select_for_update().get(pk=cash_desk.pk)
+    _require_store_access(actor, cash_desk.store)
+    require_store_permission(actor, cash_desk.store, "pos.cashdesk.close")
     if cash_desk.status != CashDeskSession.Status.OPEN:
         raise AlreadyProcessedError('Касса уже закрыта.')
 
@@ -145,10 +203,22 @@ def close_open_cash_desks_on_logout(*, actor):
 
 
 @transaction.atomic
-def create_sale(*, store, cashier, payments, items, discount_type=None, discount_value=None, actor=None):
+def create_sale(*, store, cashier, payments, items, discount_type=None, discount_value=None, actor=None, idempotency_key=None):
+    actor = actor or cashier
+    _require_store_access(cashier, store)
+    _require_store_access(actor, store)
     require_store_permission(cashier, store, "pos.sale.create")
+    require_store_permission(actor, store, "pos.sale.create")
+    idempotency_key = _idempotency_key(idempotency_key)
+    # Serialize retries across shift changes as well as within one shift.
+    Store.objects.select_for_update().get(pk=store.pk)
+    if idempotency_key:
+        existing = SaleReceipt.objects.filter(store=store, cashier=cashier, idempotency_key=idempotency_key).first()
+        if existing:
+            return existing
     if not items:
         raise NotFoundError('Корзина пуста или товары не указаны.')
+    items = _aggregate_items(items, "variant")
 
     cash_desk = CashDeskSession.objects.select_for_update().filter(
         store=store,
@@ -160,12 +230,13 @@ def create_sale(*, store, cashier, payments, items, discount_type=None, discount
     discount_type, discount_value = _normalize_discount(discount_type, discount_value)
     if discount_type != SaleReceipt.DiscountType.NONE:
         require_store_permission(cashier, store, "pos.discount.apply")
+        require_store_permission(actor, store, "pos.discount.apply")
 
     variant_ids = [
         item["variant"].id if hasattr(item["variant"], "id") else item["variant"]
         for item in items
     ]
-    variants = ProductVariant.objects.select_for_update().filter(id__in=variant_ids)
+    variants = ProductVariant.objects.select_for_update().filter(id__in=variant_ids).order_by("pk")
     variant_map = {variant.id: variant for variant in variants}
 
     item_rows = []
@@ -177,6 +248,8 @@ def create_sale(*, store, cashier, payments, items, discount_type=None, discount
             raise NotFoundError('Товар не найден.')
         if variant.store_id != store.id:
             raise NotFoundError('Товар не относится к этому магазину.')
+        if not variant.is_active or not variant.product.is_active:
+            raise ConflictError("Товар недоступен для продажи.")
 
         qty = int(item["qty"])
         if qty <= 0:
@@ -184,13 +257,19 @@ def create_sale(*, store, cashier, payments, items, discount_type=None, discount
         if variant.on_hand_qty < qty:
             raise InsufficientStockError('Недостаточно товара на складе.')
 
-        unit_price = Decimal(item.get("unit_price") or variant.sell_price)
+        unit_price = _quantize_money(variant.sell_price)
+        for supplied_price in item["_unit_prices"]:
+            if supplied_price is not None and _quantize_money(supplied_price) != unit_price:
+                raise ConflictError("Цена должна соответствовать цене каталога.")
         line_subtotal = _quantize_money(unit_price * qty)
 
         line_discount_type, line_discount_value = _normalize_line_discount(
             item.get("line_discount_type"),
             item.get("line_discount_value"),
         )
+        if line_discount_type != SaleItem.DiscountType.NONE:
+            require_store_permission(cashier, store, "pos.discount.apply")
+            require_store_permission(actor, store, "pos.discount.apply")
         if line_discount_type == SaleItem.DiscountType.PERCENTAGE:
             line_discount_amount = _quantize_money(
                 line_subtotal * line_discount_value / Decimal("100")
@@ -230,15 +309,16 @@ def create_sale(*, store, cashier, payments, items, discount_type=None, discount
     sale_items = []
     total_amount = Decimal("0")
     remaining_discount = receipt_discount_amount
+    allocated_subtotal = Decimal("0")
 
     for idx, row in enumerate(item_rows):
+        allocated_subtotal += row["line_subtotal_after"]
         if subtotal_amount > 0:
             if idx == len(item_rows) - 1:
                 receipt_alloc = max(remaining_discount, Decimal("0"))
             else:
-                receipt_alloc = _quantize_money(
-                    receipt_discount_amount * row["line_subtotal_after"] / subtotal_amount
-                )
+                cumulative_discount = _quantize_money(receipt_discount_amount * allocated_subtotal / subtotal_amount)
+                receipt_alloc = cumulative_discount - (receipt_discount_amount - remaining_discount)
                 if receipt_alloc > remaining_discount:
                     receipt_alloc = remaining_discount
                 remaining_discount -= receipt_alloc
@@ -252,6 +332,7 @@ def create_sale(*, store, cashier, payments, items, discount_type=None, discount
                 variant=row["variant"],
                 qty=row["qty"],
                 unit_price=row["unit_price"],
+                unit_cost=_quantize_money(row["variant"].purchase_price) if row["variant"].purchase_price is not None else None,
                 line_discount_type=row["line_discount_type"],
                 line_discount_value=row["line_discount_value"],
                 line_discount_amount=row["line_discount_amount"],
@@ -270,7 +351,7 @@ def create_sale(*, store, cashier, payments, items, discount_type=None, discount
         raw_amount = entry.get("amount")
         if raw_amount is None:
             raise ConflictError('Не указана сумма оплаты.')
-        amount = _quantize_money(Decimal(raw_amount))
+        amount = _quantize_money(raw_amount)
         if amount <= 0:
             raise ConflictError('Сумма оплаты должна быть больше нуля.')
         payment_total += amount
@@ -290,6 +371,7 @@ def create_sale(*, store, cashier, payments, items, discount_type=None, discount
         discount_type=discount_type,
         discount_value=discount_value,
         discount_amount=receipt_discount_amount,
+        idempotency_key=idempotency_key,
     )
 
     for item in sale_items:
@@ -344,20 +426,24 @@ def create_sale(*, store, cashier, payments, items, discount_type=None, discount
 
 @transaction.atomic
 def create_refund(*, receipt, refund_items, refund_type, refund_payments, actor, idempotency_key=None):
+    receipt = SaleReceipt.objects.select_for_update().get(pk=receipt.pk)
     _require_refund_permission(actor, receipt.store, refund_type)
+    idempotency_key = _idempotency_key(idempotency_key)
     if idempotency_key:
-        existing = Refund.objects.filter(idempotency_key=idempotency_key).first()
+        existing = Refund.objects.filter(receipt=receipt, idempotency_key=idempotency_key).first()
         if existing:
             return existing
 
     if refund_type not in {choice for choice, _ in Refund.RefundType.choices}:
         raise ConflictError("Недопустимый тип возврата.")
 
-    receipt = SaleReceipt.objects.select_for_update().get(pk=receipt.pk)
     if receipt.status == SaleReceipt.Status.CANCELLED:
         raise AlreadyProcessedError("Чек уже отменен.")
     if receipt.status == SaleReceipt.Status.REFUNDED:
         raise AlreadyProcessedError("Чек уже возвращен.")
+    refund_items = _aggregate_items(refund_items, "sale_item")
+    if not refund_items:
+        raise ConflictError("Не указаны позиции возврата.")
 
     sale_item_ids = [
         item["sale_item"].id if hasattr(item["sale_item"], "id") else item["sale_item"]
@@ -384,6 +470,15 @@ def create_refund(*, receipt, refund_items, refund_type, refund_payments, actor,
         or Decimal("0")
     )
     remaining_amount = receipt.total_amount - total_refunded_amount
+    if refund_type == Refund.RefundType.FULL:
+        requested = {item["sale_item"]: item["qty"] for item in refund_items}
+        all_refunded = dict(
+            RefundItem.objects.filter(sale_item__receipt=receipt).values("sale_item_id")
+            .annotate(total=Sum("qty")).values_list("sale_item_id", "total")
+        )
+        remaining = {item.pk: item.qty - all_refunded.get(item.pk, 0) for item in receipt.items.all()}
+        if requested != {pk: qty for pk, qty in remaining.items() if qty > 0}:
+            raise ConflictError("Полный возврат должен включать все оставшиеся позиции.")
 
     total_amount = Decimal("0")
     refund_item_models = []
@@ -409,6 +504,8 @@ def create_refund(*, receipt, refund_items, refund_type, refund_payments, actor,
             amount = Decimal("0")
         if amount > available_amount:
             amount = available_amount
+        if qty == available_qty:
+            amount = available_amount
 
         total_amount += amount
         refund_item_models.append(
@@ -419,23 +516,21 @@ def create_refund(*, receipt, refund_items, refund_type, refund_payments, actor,
             )
         )
 
-    if total_amount <= 0:
-        raise ConflictError("Сумма возврата должна быть больше нуля.")
     if total_amount > remaining_amount:
         raise ConflictError("Сумма возврата превышает доступный остаток.")
 
-    if not refund_payments:
+    if total_amount > 0 and not refund_payments:
         raise ConflictError("Не указаны способы возврата.")
 
     payments_by_method = {}
     payment_total = Decimal("0")
-    for entry in refund_payments:
+    for entry in refund_payments or []:
         method = _normalize_payment_method(entry.get("method") or entry.get("payment_method"))
         raw_amount = entry.get("amount")
         if raw_amount is None:
             raise ConflictError("Не указана сумма возврата.")
         try:
-            amount = _quantize_money(Decimal(raw_amount))
+            amount = _quantize_money(raw_amount)
         except Exception as exc:  # pragma: no cover - defensive
             raise ConflictError("Некорректная сумма возврата.") from exc
         if amount <= 0:
@@ -479,8 +574,11 @@ def create_refund(*, receipt, refund_items, refund_type, refund_payments, actor,
             },
         )
 
+    variants = {v.pk: v for v in ProductVariant.objects.select_for_update().filter(
+        pk__in=[item.sale_item.variant_id for item in refund_item_models]
+    ).order_by("pk")}
     for item in refund_item_models:
-        variant = item.sale_item.variant
+        variant = variants[item.sale_item.variant_id]
         variant.on_hand_qty += item.qty
         variant.save(update_fields=["on_hand_qty"])
         record_stock_movement(
@@ -534,21 +632,28 @@ def create_refund(*, receipt, refund_items, refund_type, refund_payments, actor,
 
 @transaction.atomic
 def cancel_receipt(*, receipt, actor, reason="", idempotency_key=None):
+    receipt = SaleReceipt.objects.select_for_update().get(pk=receipt.pk)
+    _require_store_access(actor, receipt.store)
     require_store_permission(actor, receipt.store, "pos.cancel.create")
+    idempotency_key = _idempotency_key(idempotency_key)
     if idempotency_key:
-        existing = ReceiptCancellation.objects.filter(idempotency_key=idempotency_key).first()
+        existing = ReceiptCancellation.objects.filter(receipt=receipt, idempotency_key=idempotency_key).first()
         if existing:
             return existing
 
-    receipt = SaleReceipt.objects.select_for_update().get(pk=receipt.pk)
     if receipt.status == SaleReceipt.Status.CANCELLED:
         raise AlreadyProcessedError('Чек уже отменен.')
     if receipt.status == SaleReceipt.Status.REFUNDED:
         raise AlreadyProcessedError('Чек уже возвращен.')
+    if receipt.refunds.exists():
+        raise ConflictError("Нельзя отменить чек с возвратами.")
 
-    sale_items = SaleItem.objects.select_for_update().filter(receipt=receipt)
+    sale_items = list(SaleItem.objects.select_for_update().filter(receipt=receipt))
+    variants = {v.pk: v for v in ProductVariant.objects.select_for_update().filter(
+        pk__in=[item.variant_id for item in sale_items]
+    ).order_by("pk")}
     for item in sale_items:
-        variant = item.variant
+        variant = variants[item.variant_id]
         variant.on_hand_qty += item.qty
         variant.save(update_fields=["on_hand_qty"])
         record_stock_movement(

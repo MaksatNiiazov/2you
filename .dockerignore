@@ -1,0 +1,12 @@
+.git
+.venv
+.env
+.env.*
+!.env.example
+__pycache__
+*.pyc
+*.sqlite3
+media
+artifacts
+staticfiles
+.DS_Store

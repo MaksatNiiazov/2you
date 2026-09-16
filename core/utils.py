@@ -57,16 +57,20 @@ def is_cashdesk_open(store):
 
 
 def get_user_businesses(user):
+    if not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+        return Business.objects.none()
     if getattr(user, "is_superuser", False):
-        return Business.objects.all()
-    return Business.objects.filter(employees__user=user, employees__is_active=True).distinct()
+        return Business.objects.filter(is_active=True)
+    return Business.objects.filter(is_active=True, employees__user=user, employees__is_active=True).distinct()
 
 
 def get_accessible_stores(user):
+    if not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+        return Store.objects.none()
     if getattr(user, "is_superuser", False):
-        return Store.objects.all()
+        return Store.objects.filter(is_active=True, business__is_active=True)
 
-    profiles = EmployeeProfile.objects.filter(user=user, is_active=True).prefetch_related("stores")
+    profiles = EmployeeProfile.objects.filter(user=user, is_active=True, business__is_active=True).prefetch_related("stores")
     if not profiles.exists():
         return Store.objects.none()
 
@@ -74,9 +78,9 @@ def get_accessible_stores(user):
     business_ids = set()
 
     for profile in profiles:
-        assigned = list(profile.stores.values_list("id", flat=True))
+        assigned = list(profile.stores.all())
         if assigned:
-            store_ids.update(assigned)
+            store_ids.update(store.id for store in assigned if store.business_id == profile.business_id)
         else:
             business_ids.add(profile.business_id)
 
@@ -85,4 +89,11 @@ def get_accessible_stores(user):
         qs = qs | Store.objects.filter(business_id__in=business_ids)
     if store_ids:
         qs = qs | Store.objects.filter(id__in=store_ids)
-    return qs.distinct()
+    return qs.filter(is_active=True, business__is_active=True).distinct()
+
+
+def is_store_switch_blocked(user):
+    """Only the user's own open shift prevents changing stores."""
+    if not getattr(user, "is_authenticated", False):
+        return False
+    return CashDeskSession.objects.filter(opened_by=user, status=CashDeskSession.Status.OPEN).exists()

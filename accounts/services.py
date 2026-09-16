@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from django.db.models import Q
 
@@ -39,13 +40,6 @@ def normalize_permission_codes(permission_codes):
     if "catalog.owner.assign" in codes:
         codes.add("catalog.owner.view")
 
-    if (
-        "pos.refund.create" in codes
-        or "pos.refund.partial" in codes
-        or "pos.refund.full" in codes
-    ):
-        codes.update({"pos.refund.create", "pos.refund.partial", "pos.refund.full"})
-
     return sorted(codes)
 
 
@@ -57,8 +51,23 @@ def get_role_permissions(role):
     )
 
 
+def _has_active_membership(user, business):
+    from core.models import Business
+
+    if not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+        return False
+    if not business or not Business.objects.filter(pk=business.pk, is_active=True).exists():
+        return False
+    if getattr(user, "is_superuser", False):
+        return True
+    return EmployeeProfile.objects.filter(user=user, business=business, is_active=True, user__is_active=True).exists()
+
+
 def _active_roles_qs(user, business):
+    if not _has_active_membership(user, business):
+        return Role.objects.none()
     return Role.objects.filter(
+        business=business,
         user_roles__user=user,
         user_roles__business=business,
         is_active=True,
@@ -67,7 +76,7 @@ def _active_roles_qs(user, business):
 
 
 def get_user_effective_permission_codes(user, business):
-    if not user or not getattr(user, "is_authenticated", False):
+    if not _has_active_membership(user, business):
         return set()
     if getattr(user, "is_superuser", False):
         return set(PERMISSIONS.keys())
@@ -80,7 +89,7 @@ def get_user_effective_permission_codes(user, business):
 
 
 def user_has_permission(user, business, permission_code):
-    if not user or not getattr(user, "is_authenticated", False):
+    if not _has_active_membership(user, business):
         return False
     if getattr(user, "is_superuser", False):
         return True
@@ -90,10 +99,7 @@ def user_has_permission(user, business, permission_code):
         return False
 
     return RolePermission.objects.filter(
-        role__user_roles__user=user,
-        role__user_roles__business=business,
-        role__is_active=True,
-        role__is_archived=False,
+        role__in=_active_roles_qs(user, business),
         permission__code__in=candidate_codes,
         permission__is_active=True,
     ).exists()
@@ -101,13 +107,19 @@ def user_has_permission(user, business, permission_code):
 
 def users_with_permission(business, permission_code):
     User = get_user_model()
+    from core.models import Business
+    if not business or not Business.objects.filter(pk=business.pk, is_active=True).exists():
+        return User.objects.none()
     superusers = User.objects.filter(is_superuser=True, is_active=True)
     candidate_codes = expand_permission_codes(permission_code)
     if not candidate_codes:
         return superusers
     role_users = User.objects.filter(
         is_active=True,
+        employee_profiles__business=business,
+        employee_profiles__is_active=True,
         user_roles__business=business,
+        user_roles__role__business=business,
         user_roles__role__is_active=True,
         user_roles__role__is_archived=False,
         user_roles__role__role_permissions__permission__code__in=candidate_codes,
@@ -122,7 +134,7 @@ def require_permission(user, business, permission_code):
 
 
 def get_user_role_policy(user, business):
-    if not user or not getattr(user, "is_authenticated", False):
+    if not _has_active_membership(user, business):
         return {
             "ownership_mode": OwnershipMode.OWNED_ONLY,
             "can_view_product_owner": False,
@@ -178,14 +190,10 @@ def can_view_all_reports(user, business):
 
 
 def can_manage_roles(user, business):
-    if getattr(user, "is_superuser", False):
-        return True
     return user_has_permission(user, business, "roles.manage")
 
 
 def can_assign_roles(user, business):
-    if getattr(user, "is_superuser", False):
-        return True
     return user_has_permission(user, business, "admin.access") or user_has_permission(
         user,
         business,
@@ -194,6 +202,8 @@ def can_assign_roles(user, business):
 
 
 def apply_product_ownership_scope(queryset, *, user, business, product_field="product"):
+    if not _has_active_membership(user, business):
+        return queryset.none()
     if getattr(user, "is_superuser", False):
         return queryset
     policy = get_user_role_policy(user, business)
@@ -208,6 +218,7 @@ def apply_product_ownership_scope(queryset, *, user, business, product_field="pr
     return queryset.filter(condition)
 
 
+@transaction.atomic
 def seed_permissions(*, actor=None):
     created = []
     for code, (module, action) in PERMISSIONS.items():
@@ -234,6 +245,7 @@ def seed_permissions(*, actor=None):
     return created
 
 
+@transaction.atomic
 def seed_roles(*, business, actor=None):
     seed_permissions(actor=actor)
     roles = {}
@@ -262,10 +274,9 @@ def seed_roles(*, business, actor=None):
             can_assign_product_owner=bool(preset.get("can_assign_product_owner")),
             report_scope=preset.get("report_scope", ReportScope.STORE_ONLY),
             actor=actor,
-            skip_log=True,
         )
         permissions = Permission.objects.filter(code__in=normalize_permission_codes(preset.get("permissions", ())))
-        set_role_permissions(role=role, permissions=permissions, actor=actor, skip_log=True)
+        set_role_permissions(role=role, permissions=permissions, actor=actor)
     return roles
 
 
@@ -285,6 +296,7 @@ def _next_duplicated_role_name(role):
         idx += 1
 
 
+@transaction.atomic
 def create_role(
     *,
     business,
@@ -329,6 +341,7 @@ def create_role(
     return role
 
 
+@transaction.atomic
 def update_role(
     *,
     role,
@@ -343,6 +356,7 @@ def update_role(
     actor=None,
     skip_log=False,
 ):
+    role = Role.objects.select_for_update().get(pk=role.pk)
     before = {
         "name": role.name,
         "description": role.description,
@@ -433,7 +447,9 @@ def duplicate_role(*, role, actor=None):
     return duplicate
 
 
+@transaction.atomic
 def archive_role(*, role, actor=None):
+    role = Role.objects.select_for_update().get(pk=role.pk)
     if role.is_system:
         raise ValueError("Системную роль нельзя архивировать.")
     return update_role(
@@ -444,7 +460,9 @@ def archive_role(*, role, actor=None):
     )
 
 
+@transaction.atomic
 def set_role_permissions(*, role, permissions, actor=None, skip_log=False):
+    role = Role.objects.select_for_update().get(pk=role.pk)
     if hasattr(permissions, "values_list"):
         permission_codes = list(permissions.values_list("code", flat=True))
     else:
@@ -456,12 +474,14 @@ def set_role_permissions(*, role, permissions, actor=None, skip_log=False):
                 permission_codes.append(str(perm))
 
     normalized_codes = normalize_permission_codes(permission_codes)
+    perms = list(Permission.objects.filter(code__in=normalized_codes, is_active=True))
+    if {perm.code for perm in perms} != set(normalized_codes):
+        raise ValueError("Unknown or inactive permission.")
     before_codes = list(
         RolePermission.objects.filter(role=role).values_list("permission__code", flat=True)
     )
     RolePermission.objects.filter(role=role).delete()
     if normalized_codes:
-        perms = Permission.objects.filter(code__in=normalized_codes)
         RolePermission.objects.bulk_create(
             [RolePermission(role=role, permission=perm) for perm in perms],
             ignore_conflicts=True,
@@ -481,7 +501,16 @@ def set_role_permissions(*, role, permissions, actor=None, skip_log=False):
         )
 
 
+def _require_employee_membership(user, business):
+    # Inactive employee assignments may be maintained, but cannot grant access.
+    if not EmployeeProfile.objects.select_for_update().filter(user=user, business=business).exists():
+        raise ValueError("User must be an employee of this business.")
+
+
+@transaction.atomic
 def assign_user_role(*, user, role, business, actor=None):
+    _require_employee_membership(user, business)
+    role = Role.objects.select_for_update().get(pk=role.pk)
     if role.business_id != business.id:
         raise ValueError("Роль принадлежит другому бизнесу.")
     if role.is_archived or not role.is_active:
@@ -496,7 +525,9 @@ def assign_user_role(*, user, role, business, actor=None):
     return user_role
 
 
+@transaction.atomic
 def remove_user_role(*, user_role, actor=None):
+    user_role = UserRole.objects.select_for_update().get(pk=user_role.pk)
     log_action(
         actor,
         "user.role.remove",
@@ -506,7 +537,17 @@ def remove_user_role(*, user_role, actor=None):
     user_role.delete()
 
 
+def _validate_employee_store(business, store):
+    from core.models import Store
+    if store is not None and not Store.objects.filter(
+        pk=store.pk, business=business, is_active=True, business__is_active=True
+    ).exists():
+        raise ValueError("Store must be active and belong to the employee's business.")
+
+
+@transaction.atomic
 def create_employee_profile(*, user, business, default_store=None, telegram_chat_id="", is_active=True, actor=None):
+    _validate_employee_store(business, default_store)
     profile = EmployeeProfile.objects.create(
         user=user,
         business=business,
@@ -518,20 +559,30 @@ def create_employee_profile(*, user, business, default_store=None, telegram_chat
     return profile
 
 
-def update_employee_profile(*, profile, default_store=None, telegram_chat_id=None, is_active=None, actor=None):
+_UNSET = object()
+
+
+@transaction.atomic
+def update_employee_profile(*, profile, default_store=_UNSET, stores=_UNSET, telegram_chat_id=None, is_active=None, actor=None):
+    profile = EmployeeProfile.objects.select_for_update().get(pk=profile.pk)
     before = {
         "default_store": profile.default_store_id,
         "telegram_chat_id": profile.telegram_chat_id,
         "is_active": profile.is_active,
     }
-    if default_store is not None:
+    if default_store is not _UNSET:
+        _validate_employee_store(profile.business, default_store)
+        if stores is _UNSET and default_store is not None and profile.stores.exists() and not profile.stores.filter(pk=default_store.pk).exists():
+            raise ValueError("Default store must be assigned to the employee.")
         profile.default_store = default_store
     if telegram_chat_id is not None:
         profile.telegram_chat_id = telegram_chat_id
     if is_active is not None:
         profile.is_active = is_active
     profile.save(update_fields=["default_store", "telegram_chat_id", "is_active"])
-    log_action(actor, "employee.update", profile, before=before, after={"is_active": profile.is_active})
+    if stores is not _UNSET:
+        set_employee_stores(profile=profile, stores=stores, actor=actor)
+    log_action(actor, "employee.update", profile, before=before, after={"default_store": profile.default_store_id, "telegram_chat_id": profile.telegram_chat_id, "is_active": profile.is_active})
     return profile
 
 
@@ -547,6 +598,7 @@ def create_user_account(
     actor=None,
 ):
     User = get_user_model()
+    validate_password(password, User(username=username, email=email, first_name=first_name, last_name=last_name))
     user = User.objects.create_user(username=username, email=email, password=password)
     user.first_name = first_name
     user.last_name = last_name
@@ -579,7 +631,14 @@ def update_user_account(*, user, email=None, first_name=None, last_name=None, is
 
 @transaction.atomic
 def set_user_roles(*, user, business, roles, actor=None):
+    _require_employee_membership(user, business)
+    roles = list(roles)
     role_ids = [role.id for role in roles]
+    if None in role_ids:
+        raise ValueError("Roles must be saved before assignment.")
+    roles = list(Role.objects.select_for_update().filter(pk__in=role_ids))
+    if len(roles) != len(set(role_ids)):
+        raise ValueError("Unknown role.")
     if Role.objects.filter(id__in=role_ids).exclude(business=business).exists():
         raise ValueError("Список ролей содержит роли другого бизнеса.")
     if Role.objects.filter(id__in=role_ids, business=business, is_archived=True).exists():
@@ -608,17 +667,28 @@ def set_user_roles(*, user, business, roles, actor=None):
             "added": sorted(set(after_ids) - set(before_ids)),
             "removed": sorted(set(before_ids) - set(after_ids)),
         },
+        business=business,
     )
 
 
 @transaction.atomic
 def set_employee_stores(*, profile, stores, actor=None):
+    profile = EmployeeProfile.objects.select_for_update().get(pk=profile.pk)
+    stores = list(stores)
+    for store in stores:
+        _validate_employee_store(profile.business, store)
+    if profile.default_store_id:
+        _validate_employee_store(profile.business, profile.default_store)
+        if stores and profile.default_store_id not in {store.pk for store in stores}:
+            raise ValueError("Default store must be assigned to the employee.")
+    before_ids = list(profile.stores.values_list("pk", flat=True))
     profile.stores.set(stores)
-    log_action(actor, "employee.stores.set", profile, after={"count": len(stores)})
+    log_action(actor, "employee.stores.set", profile, before={"store_ids": before_ids}, after={"store_ids": sorted(store.pk for store in stores)})
 
 
 @transaction.atomic
 def set_user_password(*, user, password, actor=None):
+    validate_password(password, user)
     user.set_password(password)
     user.save(update_fields=["password"])
     log_action(actor, "user.password.set", user, after={"user_id": user.id})

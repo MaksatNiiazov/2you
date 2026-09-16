@@ -1,5 +1,6 @@
 ﻿from django.conf import settings
 from django.db import models
+from django.core.validators import MinValueValidator
 
 from core.models import Business, Store, TimeStampedModel
 
@@ -53,13 +54,18 @@ class ProductVariant(TimeStampedModel):
     color = models.ForeignKey(Color, on_delete=models.PROTECT, related_name="variants")
     size = models.ForeignKey(Size, on_delete=models.PROTECT, related_name="variants")
     barcode = models.CharField(max_length=64, unique=True)
-    sell_price = models.DecimalField(max_digits=12, decimal_places=2)
-    purchase_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
-    on_hand_qty = models.IntegerField(default=0)
+    sell_price = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)])
+    purchase_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
+    on_hand_qty = models.IntegerField(default=0, validators=[MinValueValidator(0)])
     is_active = models.BooleanField(default=True)
 
     class Meta:
         unique_together = ("store", "product", "color", "size")
+        constraints = [
+            models.CheckConstraint(condition=models.Q(on_hand_qty__gte=0), name="catalog_variant_stock_nonnegative"),
+            models.CheckConstraint(condition=models.Q(sell_price__gte=0), name="catalog_variant_sell_nonnegative"),
+            models.CheckConstraint(condition=models.Q(purchase_price__isnull=True) | models.Q(purchase_price__gte=0), name="catalog_variant_purchase_nonnegative"),
+        ]
         verbose_name = "Вариант товара"
         verbose_name_plural = "Варианты товара"
 

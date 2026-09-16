@@ -4,6 +4,22 @@
 {% block page_subtitle %}Быстрый доступ к ключевым модулям{% endblock %}
 
 {% block content %}
+<section class="dashboard-hero card">
+    <div>
+        <div class="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+        <h2>Всё важное — перед глазами</h2>
+        <p class="help-text">Сводка по магазину и быстрый доступ к ежедневным операциям.</p>
+    </div>
+    <div class="dashboard-hero-actions">
+        {% if nav.pos and active_store %}
+            <a class="btn" href="{% url 'pos:home' active_store.id %}">Открыть кассу <span aria-hidden="true">→</span></a>
+        {% endif %}
+        {% if can_switch_store %}
+            <a class="btn btn-secondary" href="{% url 'core:store_select' %}">Сменить магазин</a>
+        {% endif %}
+    </div>
+</section>
+
 {% if show_sales or show_stock or show_cashdesk %}
 <div class="home-kpi-grid mb-18">
     {% if show_sales %}
@@ -55,7 +71,10 @@
                 {% endif %}
             </div>
         {% empty %}
-            <div class="help-text">Низких остатков нет.</div>
+            <div class="empty-state">
+                <strong>Остатки под контролем</strong>
+                <div class="help-text">Товаров ниже установленного порога нет.</div>
+            </div>
         {% endfor %}
     </div>
 </div>
@@ -175,4 +194,3 @@
     </div>
 </div>
 {% endblock %}
-

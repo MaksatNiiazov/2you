@@ -3,6 +3,7 @@ from django.contrib.auth import login, logout
 from django.contrib.auth.forms import AuthenticationForm
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
 
 from pos.services import close_open_cash_desks_on_logout
 
@@ -40,6 +41,7 @@ def login_view(request):
     )
 
 
+@require_POST
 def logout_view(request):
     if getattr(request.user, "is_authenticated", False):
         close_open_cash_desks_on_logout(actor=request.user)

@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{% block title %}2YOU System — Панель управления{% endblock %}</title>
+    <title>{% block title %}2YOU Retail — Панель управления{% endblock %}</title>
     <script>
         (function () {
             try {
@@ -17,16 +17,17 @@
             }
         })();
     </script>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" />
     <link rel="stylesheet" href="{% static 'app.css' %}" />
+    <script src="{% static 'app.js' %}" defer></script>
 </head>
 <body>
+<a class="skip-link" href="#main-content">Перейти к содержимому</a>
 <div class="app">
-    <aside class="sidebar">
-        <div class="brand">2YOU Retail</div>
-            <div class="nav">
+    <button class="nav-backdrop" type="button" tabindex="-1" aria-label="Закрыть меню" hidden></button>
+    <aside class="sidebar" id="app-sidebar" aria-label="Основная навигация">
+        <a class="brand" href="{% url 'core:home' %}"><span class="brand-mark">2Y</span><span>2YOU<span class="brand-caption">RETAIL WORKSPACE</span></span></a>
+        <div class="nav-label">Рабочее пространство</div>
+            <nav class="nav" aria-label="Модули">
             <a class="nav-item {% if request.path == '/' %}active{% endif %}" href="{% url 'core:home' %}">Главная</a>
             {% if active_store %}
                 {% if nav.pos or nav.cash_history %}
@@ -62,6 +63,9 @@
                 {% if nav.catalog %}
                     <a class="nav-item {% if request.path|slice:':8' == '/catalog' %}active{% endif %}" href="{% url 'catalog:home' %}">Каталог</a>
                 {% endif %}
+                {% if nav.inventory %}
+                    <a class="nav-item {% if request.resolver_match.app_name == 'inventory' %}active{% endif %}" href="{% url 'inventory:list' active_store.id %}">Инвентаризация</a>
+                {% endif %}
                 {% if nav.reports %}
                     <a class="nav-item {% if request.path|slice:':8' == '/reports' %}active{% endif %}" href="{% url 'reports:home' %}">Отчеты</a>
                 {% endif %}
@@ -69,10 +73,12 @@
             {% if nav.administration %}
                 <a class="nav-item {% if request.path|slice:':9' == '/settings' %}active{% endif %}" href="{% url 'core:administration' %}">Администрирование</a>
             {% endif %}
-        </div>
+        </nav>
+        <div class="sidebar-footer"><span class="status-dot"></span> 2YOU Retail<span>Управление розничной торговлей</span></div>
     </aside>
     <div class="main">
         <div class="topbar">
+            <button class="btn btn-secondary mobile-menu" type="button" aria-controls="app-sidebar" aria-expanded="false" aria-label="Открыть меню">☰</button>
             <div>
                 <div class="breadcrumbs">
                     {% if request.path == '/' %}
@@ -80,9 +86,10 @@
                     {% else %}
                         <a href="{% url 'core:home' %}">Главная</a>
                         <span>/</span>
-                        <span class="breadcrumb-current">{% block page_title %}Панель управления{% endblock %}</span>
+                        <span class="breadcrumb-current">Рабочее пространство</span>
                     {% endif %}
                 </div>
+                <h1 class="page-title">{% block page_title %}Панель управления{% endblock %}</h1>
                 <div class="page-subtitle">{% block page_subtitle %}Выберите модуль для работы{% endblock %}</div>
             </div>
             <div class="inline">
@@ -99,52 +106,21 @@
                 </button>
                 {% if user.is_authenticated %}
                     <span class="badge">{{ user.username }}</span>
-                    <a class="btn btn-secondary theme-toggle" href="{% url 'logout' %}">Выйти</a>
+                    <form method="post" action="{% url 'logout' %}" class="form-inline">{% csrf_token %}<button class="btn btn-secondary theme-toggle" type="submit">Выйти</button></form>
                 {% endif %}
             </div>
         </div>
-        <div class="content">
+        <main class="content" id="main-content" tabindex="-1">
             {% if messages %}
                 <div class="messages">
                     {% for message in messages %}
-                        <div class="message {{ message.tags }}">{{ message }}</div>
+                        <div class="message {{ message.tags }}" role="status">{{ message }}</div>
                     {% endfor %}
                 </div>
             {% endif %}
             {% block content %}{% endblock %}
-        </div>
+        </main>
     </div>
 </div>
-<script>
-    (function () {
-        const storageKey = 'theme';
-        const root = document.documentElement;
-        const toggle = document.getElementById('theme-toggle');
-        const label = document.getElementById('theme-label');
-
-        function applyTheme(theme) {
-            root.setAttribute('data-theme', theme);
-            const isDark = theme === 'dark';
-            if (toggle) {
-                toggle.setAttribute('aria-pressed', isDark ? 'true' : 'false');
-            }
-            if (label) {
-                label.textContent = isDark ? 'Тема: Темная' : 'Тема: Светлая';
-            }
-        }
-
-        const stored = localStorage.getItem(storageKey);
-        const initialTheme = stored === 'dark' ? 'dark' : 'light';
-        applyTheme(initialTheme);
-
-        if (toggle) {
-            toggle.addEventListener('click', () => {
-                const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-                localStorage.setItem(storageKey, next);
-                applyTheme(next);
-            });
-        }
-    })();
-</script>
 </body>
 </html>

@@ -17,7 +17,8 @@
                 {% csrf_token %}
                 <div class="field pos-search-field">
                     <label>Поиск (штрихкод или название)</label>
-                    <input class="input-lg" type="text" name="barcode" autofocus required autocomplete="off" data-lookup-url="{% url 'pos:lookup' store.id %}" id="barcode-input" />
+                    <input class="input-lg scanner-input" type="text" name="barcode" autofocus required autocomplete="off" inputmode="search" aria-describedby="scanner-help" data-lookup-url="{% url 'pos:lookup' store.id %}" id="barcode-input" />
+                    <div class="scanner-status" id="scanner-help"><span class="status-dot" aria-hidden="true"></span>Готово к сканированию · Enter добавляет товар</div>
                     <div class="help-text text-danger is-hidden" id="lookup-error"></div>
                     <div class="lookup-results is-hidden" id="lookup-results"></div>
                     <div class="lookup-selected is-hidden" id="lookup-selected">
@@ -1004,4 +1005,3 @@
     })();
 </script>
 {% endblock %}
-

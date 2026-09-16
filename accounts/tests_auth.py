@@ -28,7 +28,7 @@ class LogoutCashDeskTest(TestCase):
         )
         self.client.force_login(self.user)
 
-        response = self.client.get(reverse("logout"))
+        response = self.client.post(reverse("logout"))
 
         self.assertEqual(response.status_code, 302)
         self.assertRedirects(response, reverse("login"))
@@ -50,9 +50,38 @@ class LogoutCashDeskTest(TestCase):
         )
         self.client.force_login(self.user)
 
-        self.client.get(reverse("logout"))
+        self.client.post(reverse("logout"))
 
         my_session.refresh_from_db()
         other_session.refresh_from_db()
         self.assertEqual(my_session.status, CashDeskSession.Status.CLOSED)
         self.assertEqual(other_session.status, CashDeskSession.Status.OPEN)
+
+    def test_get_logout_is_rejected_without_closing_shift(self):
+        session = CashDeskSession.objects.create(store=self.store, opened_by=self.user)
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(reverse("logout")).status_code, 405)
+        session.refresh_from_db()
+        self.assertEqual(session.status, CashDeskSession.Status.OPEN)
+        self.assertIn("_auth_user_id", self.client.session)
+
+    def test_logout_without_store_selection_for_multiple_stores(self):
+        from accounts.models import EmployeeProfile
+        EmployeeProfile.objects.create(user=self.user, business=self.business)
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(reverse("logout")).status_code, 405)
+        self.assertRedirects(self.client.post(reverse("logout")), reverse("login"))
+
+    def test_login_bypasses_store_selection_middleware(self):
+        from accounts.models import EmployeeProfile
+        EmployeeProfile.objects.create(user=self.user, business=self.business)
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("login"))
+        self.assertEqual(response.url, "/")
+
+    def test_logout_requires_csrf(self):
+        from django.test import Client
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.user)
+        self.assertEqual(client.post(reverse("logout")).status_code, 403)
+        self.assertIn("_auth_user_id", client.session)

@@ -49,8 +49,12 @@ class SaleReceipt(TimeStampedModel):
     discount_value = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     discount_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.COMPLETED)
+    idempotency_key = models.CharField(max_length=64, null=True, blank=True)
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["store", "cashier", "idempotency_key"], name="unique_sale_request")
+        ]
         verbose_name = "Чек продажи"
         verbose_name_plural = "Чеки продаж"
 
@@ -80,6 +84,8 @@ class SaleItem(TimeStampedModel):
     variant = models.ForeignKey(ProductVariant, on_delete=models.PROTECT, related_name="sale_items")
     qty = models.PositiveIntegerField()
     unit_price = models.DecimalField(max_digits=12, decimal_places=2)
+    # NULL means the historical cost is unknown; never substitute today's cost.
+    unit_cost = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     line_discount_type = models.CharField(max_length=20, choices=DiscountType.choices, default=DiscountType.NONE)
     line_discount_value = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     line_discount_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
@@ -100,9 +106,12 @@ class Refund(TimeStampedModel):
     type = models.CharField(max_length=10, choices=RefundType.choices)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="refunds")
     total_amount = models.DecimalField(max_digits=12, decimal_places=2)
-    idempotency_key = models.CharField(max_length=64, null=True, blank=True, unique=True)
+    idempotency_key = models.CharField(max_length=64, null=True, blank=True)
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["receipt", "idempotency_key"], name="unique_refund_request")
+        ]
         verbose_name = "Возврат"
         verbose_name_plural = "Возвраты"
 
@@ -137,7 +146,7 @@ class ReceiptCancellation(TimeStampedModel):
     receipt = models.OneToOneField(SaleReceipt, on_delete=models.PROTECT, related_name="cancellation")
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="receipt_cancellations")
     reason = models.TextField(blank=True)
-    idempotency_key = models.CharField(max_length=64, null=True, blank=True, unique=True)
+    idempotency_key = models.CharField(max_length=64, null=True, blank=True)
 
     class Meta:
         verbose_name = "Отмена чека"

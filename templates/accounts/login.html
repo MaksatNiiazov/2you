@@ -4,11 +4,13 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Вход — 2YOU System</title>
+    <title>Вход — 2YOU Retail</title>
     <link rel="stylesheet" href="{% static 'app.css' %}" />
+    <script src="{% static 'app.js' %}" defer></script>
     <script>
         (function () {
-            const stored = localStorage.getItem('theme');
+            let stored;
+            try { stored = localStorage.getItem('theme'); } catch (_) { /* Storage is optional. */ }
             const theme = stored === 'dark' ? 'dark' : 'light';
             document.documentElement.setAttribute('data-theme', theme);
         })();
@@ -16,14 +18,20 @@
 </head>
 <body class="auth-body">
 <div class="auth-shell">
+    <section class="auth-intro" aria-label="2YOU Retail">
+        <div class="brand"><span class="brand-mark">2Y</span><span>2YOU<span class="brand-caption">RETAIL WORKSPACE</span></span></div>
+        <div class="auth-intro-copy"><span class="eyebrow">ВСЁ ДЛЯ ВАШЕГО МАГАЗИНА</span><h2>Рабочий день.<br>Под контролем.</h2><p>Продажи, товары и команда — в одном пространстве. Больше внимания покупателям, меньше рутины.</p><div class="auth-features"><span>01 · Продажи</span><span>02 · Склад</span><span>03 · Аналитика</span></div></div>
+        <div class="auth-intro-footer">2YOU Retail · Управление розничной торговлей</div>
+    </section>
+    <main class="auth-panel">
     <div class="card auth-card">
-        <div class="auth-brand">2YOU Retail</div>
-        <h1 class="auth-title">Вход</h1>
-        <p class="help-text">Введите логин и пароль для доступа к системе.</p>
+        <div class="auth-brand">ВАШЕ РАБОЧЕЕ ПРОСТРАНСТВО</div>
+        <h1 class="auth-title">С возвращением</h1>
+        <p class="help-text">Войдите в аккаунт, чтобы начать работу.</p>
         {% if form.non_field_errors %}
             <div class="messages">
                 {% for error in form.non_field_errors %}
-                    <div class="message error">{{ error }}</div>
+                    <div class="message error" role="alert">{{ error }}</div>
                 {% endfor %}
             </div>
         {% endif %}
@@ -44,9 +52,11 @@
                     <div class="message error">{{ error }}</div>
                 {% endfor %}
             </div>
-            <button class="btn" type="submit">Войти</button>
+            <button class="btn" type="submit">Войти в систему <span aria-hidden="true">→</span></button>
         </form>
     </div>
+    <p class="auth-note">Нет доступа? Обратитесь к администратору магазина.</p>
+    </main>
 </div>
 </body>
 </html>

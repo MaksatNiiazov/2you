@@ -730,7 +730,7 @@ def product_create(request):
         business=business,
     )
 
-    can_manage_images = user_has_any_business_permission(request.user, ["catalog.image.manage"])
+    can_manage_images = user_has_store_permission(request.user, selected_store, "catalog.image.manage")
     can_edit_purchase = user_has_store_permission(request.user, selected_store, "catalog.purchase_price.edit")
     can_set_owner = can_assign_product_owner(request.user, selected_store.business)
     can_view_owner = can_set_owner or user_has_store_permission(request.user, selected_store, "catalog.view_owner")
@@ -740,7 +740,7 @@ def product_create(request):
         require_permission(request.user, store.business, "catalog.create_products")
         require_store_permission(request.user, store, "catalog.variant.manage")
 
-        product_images = request.FILES.getlist(product_form.add_prefix("product_images"))
+        product_images = product_form.cleaned_data.get("product_images", [])
         color_images = []
         has_image_payload = product_images or any(
             request.FILES.getlist(form.add_prefix("images")) for form in color_formset.forms
@@ -762,7 +762,7 @@ def product_create(request):
             if not form.cleaned_data or form.cleaned_data.get("DELETE"):
                 continue
             color = form.cleaned_data.get("color")
-            images = request.FILES.getlist(form.add_prefix("images"))
+            images = form.cleaned_data.get("images", [])
             if not color or not images:
                 continue
             color_images.append({"color": color, "images": images, "sort_order": index})
@@ -1038,7 +1038,7 @@ def product_edit(request, store_id, product_id):
                     if not form.cleaned_data or form.cleaned_data.get("DELETE"):
                         continue
                     color = form.cleaned_data.get("color")
-                    images = request.FILES.getlist(form.add_prefix("images"))
+                    images = form.cleaned_data.get("images", [])
                     if not color or not images:
                         continue
                     color_images.append({"color": color, "images": images, "sort_order": index})

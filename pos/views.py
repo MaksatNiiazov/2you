@@ -1,11 +1,13 @@
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from uuid import uuid4
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Prefetch, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
 
 from catalog.services import format_barcode_display, get_variant_by_barcode, search_variants
 from core.exceptions import PermissionDenied
@@ -40,8 +42,16 @@ def _get_cart(request, store_id):
 
 
 def _set_cart(request, store_id, cart):
+    request.session[f"pos_checkout_key_{store_id}"] = uuid4().hex
     request.session[_cart_key(store_id)] = cart
     request.session.modified = True
+
+
+def _checkout_key(request, store_id):
+    key = f"pos_checkout_key_{store_id}"
+    if not request.session.get(key):
+        request.session[key] = uuid4().hex
+    return request.session[key]
 
 
 def _resolve_store(request, store_id):
@@ -576,6 +586,7 @@ def pos_home(request, store_id):
             "can_close_cashdesk": can_close_cashdesk,
             "can_apply_discounts": can_apply_discounts,
             "can_manage_receipts": can_manage_receipts,
+            "checkout_idempotency_key": _checkout_key(request, store_id),
         },
     )
 
@@ -611,6 +622,7 @@ def variant_lookup(request, store_id):
 
 
 @login_required
+@require_POST
 def add_to_cart(request, store_id):
     store = _resolve_store(request, store_id)
     require_store_permission(request.user, store, "pos.sale.create")
@@ -678,6 +690,7 @@ def receipt_lookup(request, store_id):
 
 
 @login_required
+@require_POST
 def clear_cart(request, store_id):
     store = _resolve_store(request, store_id)
     require_store_permission(request.user, store, "pos.sale.create")
@@ -686,6 +699,7 @@ def clear_cart(request, store_id):
 
 
 @login_required
+@require_POST
 def update_cart(request, store_id):
     store = _resolve_store(request, store_id)
     require_store_permission(request.user, store, "pos.sale.create")
@@ -731,9 +745,23 @@ def update_cart(request, store_id):
 
 
 @login_required
+@require_POST
 def checkout(request, store_id):
     store = _resolve_store(request, store_id)
     require_store_permission(request.user, store, "pos.sale.create")
+
+    idempotency_key = request.POST.get("idempotency_key", "").strip()
+    if not idempotency_key or len(idempotency_key) > 64:
+        messages.error(request, "Обновите страницу кассы и повторите оплату.")
+        return redirect("pos:home", store_id=store.id)
+    existing = SaleReceipt.objects.filter(
+        store=store, cashier=request.user, idempotency_key=idempotency_key,
+    ).first()
+    if existing:
+        return redirect("pos:receipt", store_id=store.id, receipt_id=existing.pk)
+    if idempotency_key != _checkout_key(request, store_id):
+        messages.error(request, "Корзина изменилась. Обновите страницу кассы.")
+        return redirect("pos:home", store_id=store.id)
 
     cart = _get_cart(request, store_id)
     if not cart:
@@ -756,6 +784,9 @@ def checkout(request, store_id):
 
     methods = request.POST.getlist("payment_method")
     amounts = request.POST.getlist("payment_amount")
+    if len(methods) != len(amounts):
+        messages.error(request, "Некорректные данные оплаты")
+        return redirect("pos:home", store_id=store.id)
     payments = []
     for method, amount_raw in zip(methods, amounts):
         if not method and not amount_raw:
@@ -765,7 +796,7 @@ def checkout(request, store_id):
         except (InvalidOperation, TypeError):
             messages.error(request, "Некорректная сумма оплаты")
             return redirect("pos:home", store_id=store.id)
-        if amount < 0:
+        if not amount.is_finite() or amount < 0:
             messages.error(request, "Некорректная сумма оплаты")
             return redirect("pos:home", store_id=store.id)
         if amount == 0:
@@ -794,6 +825,7 @@ def checkout(request, store_id):
             discount_type=discount_type,
             discount_value=discount_value,
             actor=request.user,
+            idempotency_key=idempotency_key,
         )
     except Exception as exc:
         messages.error(request, str(exc))
@@ -804,6 +836,7 @@ def checkout(request, store_id):
 
 
 @login_required
+@require_POST
 def open_cashdesk_view(request, store_id):
     store = _resolve_store(request, store_id)
     require_store_permission(request.user, store, "pos.cashdesk.open")
@@ -816,6 +849,7 @@ def open_cashdesk_view(request, store_id):
 
 
 @login_required
+@require_POST
 def close_cashdesk_view(request, store_id):
     store = _resolve_store(request, store_id)
     require_store_permission(request.user, store, "pos.cashdesk.close")
@@ -877,7 +911,8 @@ def receipt_detail(request, store_id, receipt_id):
     ]
     can_refund_partial = _can_refund_partial(request.user, store)
     can_refund_full = _can_refund_full(request.user, store)
-    can_cancel = user_has_store_permission(request.user, store, "pos.cancel.create")
+    can_cancel = (receipt.status == SaleReceipt.Status.COMPLETED and not receipt.refunds.exists()
+                  and user_has_store_permission(request.user, store, "pos.cancel.create"))
 
     return render(
         request,
@@ -899,11 +934,14 @@ def receipt_detail(request, store_id, receipt_id):
             "can_refund_partial": can_refund_partial,
             "can_refund_full": can_refund_full,
             "can_cancel": can_cancel,
+            "refund_idempotency_key": uuid4().hex,
+            "cancellation_idempotency_key": uuid4().hex,
         },
     )
 
 
 @login_required
+@require_POST
 def refund_receipt(request, store_id, receipt_id):
     store = _resolve_store(request, store_id)
     refund_type = request.POST.get("refund_type", "partial")
@@ -916,6 +954,10 @@ def refund_receipt(request, store_id, receipt_id):
 
     receipt = get_object_or_404(SaleReceipt, pk=receipt_id, store=store)
     refund_items = []
+    idempotency_key = request.POST.get("idempotency_key")
+    if idempotency_key and receipt.refunds.filter(idempotency_key=idempotency_key).exists():
+        messages.success(request, "Возврат уже оформлен")
+        return redirect("pos:receipt", store_id=store.id, receipt_id=receipt.id)
     if refund_type == "full":
         refunded_qty_map = {
             row["sale_item_id"]: row["qty"]
@@ -930,7 +972,13 @@ def refund_receipt(request, store_id, receipt_id):
     else:
         for item in receipt.items.all():
             qty_key = f"qty_{item.id}"
-            qty = int(request.POST.get(qty_key, "0"))
+            try:
+                qty = int(request.POST.get(qty_key, "0"))
+                if qty < 0:
+                    raise ValueError
+            except ValueError:
+                messages.error(request, "Некорректное количество возврата")
+                return redirect("pos:receipt", store_id=store.id, receipt_id=receipt.id)
             if qty > 0:
                 refund_items.append({"sale_item": item, "qty": qty})
 
@@ -958,7 +1006,7 @@ def refund_receipt(request, store_id, receipt_id):
         except (InvalidOperation, TypeError):
             messages.error(request, "Некорректная сумма возврата")
             return redirect("pos:receipt", store_id=store.id, receipt_id=receipt.id)
-        if amount <= 0:
+        if not amount.is_finite() or amount <= 0:
             messages.error(request, "Сумма возврата должна быть больше нуля")
             return redirect("pos:receipt", store_id=store.id, receipt_id=receipt.id)
         refund_payments.append({"method": method, "amount": amount})
@@ -974,6 +1022,7 @@ def refund_receipt(request, store_id, receipt_id):
             refund_type=refund_type,
             refund_payments=refund_payments,
             actor=request.user,
+            idempotency_key=request.POST.get("idempotency_key"),
         )
         messages.success(request, "Возврат оформлен")
     except Exception as exc:
@@ -983,6 +1032,7 @@ def refund_receipt(request, store_id, receipt_id):
 
 
 @login_required
+@require_POST
 def cancel_receipt_view(request, store_id, receipt_id):
     store = _resolve_store(request, store_id)
     require_store_permission(request.user, store, "pos.cancel.create")
@@ -990,10 +1040,9 @@ def cancel_receipt_view(request, store_id, receipt_id):
     receipt = get_object_or_404(SaleReceipt, pk=receipt_id, store=store)
     reason = request.POST.get("reason", "")
     try:
-        cancel_receipt(receipt=receipt, actor=request.user, reason=reason)
+        cancel_receipt(receipt=receipt, actor=request.user, reason=reason,
+                       idempotency_key=request.POST.get("idempotency_key"))
         messages.success(request, "Чек отменен")
     except Exception as exc:
         messages.error(request, str(exc))
     return redirect("pos:receipt", store_id=store.id, receipt_id=receipt.id)
-
-

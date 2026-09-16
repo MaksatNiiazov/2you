@@ -1,16 +1,54 @@
 ﻿from django.db import transaction
 from django.utils import timezone
+from django.core.exceptions import ValidationError
+from decimal import Decimal, InvalidOperation
 
 from audit.services import log_action, record_stock_movement
-from core.exceptions import AlreadyProcessedError, BusinessMismatchError
+from core.exceptions import AlreadyProcessedError, BusinessMismatchError, ConflictError
+from catalog.models import ProductVariant
 from catalog.services import update_purchase_price
-from .models import IncomingShipment, IncomingShipmentLine
+from warehouse.services import require_stock_access, validate_warehouse, validate_variant, stock_quantity
+from .models import IncomingShipment, IncomingShipmentLine, Supplier
+
+
+def _supplier(store, supplier):
+    if supplier is not None:
+        supplier = Supplier.objects.get(pk=supplier.pk)
+        if supplier.business_id != store.business_id:
+            raise BusinessMismatchError("Supplier does not belong to business")
+    return supplier
+
+
+def _price(value):
+    if value is None:
+        return None
+    try:
+        value = Decimal(str(value))
+        if not value.is_finite() or value < 0:
+            raise ValueError
+        IncomingShipmentLine._meta.get_field("purchase_price").run_validators(value)
+    except (InvalidOperation, ValueError, TypeError, ValidationError):
+        raise ConflictError("Purchase price must be a non-negative amount with at most two decimal places") from None
+    return value
+
+
+def _locked_shipment(shipment, actor, permission="purchasing.shipment.create"):
+    shipment = IncomingShipment.objects.select_for_update().get(pk=shipment.pk)
+    require_stock_access(actor, shipment.store, permission)
+    validate_warehouse(shipment.store, shipment.warehouse)
+    _supplier(shipment.store, shipment.supplier)
+    if shipment.status == IncomingShipment.Status.CONFIRMED:
+        raise AlreadyProcessedError("Shipment already confirmed")
+    if shipment.status not in (IncomingShipment.Status.DRAFT, IncomingShipment.Status.SUBMITTED):
+        raise ConflictError("Invalid shipment status")
+    return shipment
 
 
 @transaction.atomic
 def create_shipment(*, store, warehouse, supplier=None, created_by, notes=""):
-    if warehouse.store_id != store.id:
-        raise BusinessMismatchError("Warehouse does not belong to store")
+    store = require_stock_access(created_by, store, "purchasing.shipment.create")
+    warehouse = validate_warehouse(store, warehouse)
+    supplier = _supplier(store, supplier)
     shipment = IncomingShipment.objects.create(
         store=store,
         warehouse=warehouse,
@@ -24,9 +62,10 @@ def create_shipment(*, store, warehouse, supplier=None, created_by, notes=""):
 
 @transaction.atomic
 def update_shipment(*, shipment, supplier=None, notes=None, actor=None):
+    shipment = _locked_shipment(shipment, actor)
     before = {"supplier_id": shipment.supplier_id, "notes": shipment.notes}
     if supplier is not None:
-        shipment.supplier = supplier
+        shipment.supplier = _supplier(shipment.store, supplier)
     if notes is not None:
         shipment.notes = notes
     shipment.save(update_fields=["supplier", "notes"])
@@ -36,10 +75,11 @@ def update_shipment(*, shipment, supplier=None, notes=None, actor=None):
 
 @transaction.atomic
 def upsert_shipment_line(*, shipment, variant, qty, purchase_price=None, actor=None):
-    if shipment.status == IncomingShipment.Status.CONFIRMED:
-        raise AlreadyProcessedError("Поступление уже подтверждено")
-    if variant.store_id != shipment.store_id:
-        raise BusinessMismatchError("Variant does not belong to store")
+    shipment = _locked_shipment(shipment, actor)
+    variant = ProductVariant.objects.select_for_update().get(pk=variant.pk)
+    validate_variant(shipment.store, variant)
+    qty = stock_quantity(qty)
+    purchase_price = _price(purchase_price)
     line, _ = IncomingShipmentLine.objects.update_or_create(
         shipment=shipment,
         variant=variant,
@@ -51,30 +91,30 @@ def upsert_shipment_line(*, shipment, variant, qty, purchase_price=None, actor=N
 
 @transaction.atomic
 def delete_shipment_line(*, line, actor=None):
-    if line.shipment.status == IncomingShipment.Status.CONFIRMED:
-        raise AlreadyProcessedError("Поступление уже подтверждено")
+    shipment_id = IncomingShipmentLine.objects.values_list("shipment_id", flat=True).get(pk=line.pk)
+    _locked_shipment(IncomingShipment(pk=shipment_id), actor)
+    line = IncomingShipmentLine.objects.select_for_update().get(pk=line.pk)
     log_action(actor, "purchase.line.delete", line, before={"qty": line.qty})
     line.delete()
 
 
 @transaction.atomic
 def confirm_shipment(*, shipment, actor):
-    shipment = IncomingShipment.objects.select_for_update().get(pk=shipment.pk)
-    if shipment.status == IncomingShipment.Status.CONFIRMED:
-        raise AlreadyProcessedError("Shipment already confirmed")
-    if shipment.warehouse.store_id != shipment.store_id:
-        raise BusinessMismatchError("Warehouse does not belong to store")
-
-    lines = IncomingShipmentLine.objects.select_for_update().filter(shipment=shipment).select_related("variant")
+    shipment = _locked_shipment(shipment, actor, "purchasing.shipment.confirm")
+    lines = list(IncomingShipmentLine.objects.select_for_update().filter(shipment=shipment).order_by("variant_id"))
+    if not lines:
+        raise ConflictError("Cannot confirm an empty shipment")
+    variants = {variant.pk: variant for variant in ProductVariant.objects.select_for_update().filter(pk__in=[line.variant_id for line in lines]).order_by("pk")}
     for line in lines:
-        variant = line.variant
-        if variant.store_id != shipment.store_id:
-            raise BusinessMismatchError("Variant does not belong to store")
-        variant.on_hand_qty += line.qty
+        variant = variants[line.variant_id]
+        validate_variant(shipment.store, variant)
+        qty = stock_quantity(line.qty)
+        price = _price(line.purchase_price)
+        variant.on_hand_qty = stock_quantity(variant.on_hand_qty + qty, allow_zero=True)
         variant.save(update_fields=["on_hand_qty"])
 
         if line.purchase_price is not None:
-            update_purchase_price(variant=variant, new_price=line.purchase_price, actor=actor)
+            update_purchase_price(variant=variant, new_price=price, actor=actor)
 
         record_stock_movement(
             variant=variant,

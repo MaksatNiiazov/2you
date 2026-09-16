@@ -1,6 +1,10 @@
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 
 from accounts.models import EmployeeProfile, Role
@@ -41,8 +45,8 @@ class EmployeeCreateForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["business"].queryset = businesses
         if business:
-            self.fields["default_store"].queryset = Store.objects.filter(business=business)
-            self.fields["stores"].queryset = Store.objects.filter(business=business)
+            self.fields["default_store"].queryset = Store.objects.filter(business=business, is_active=True)
+            self.fields["stores"].queryset = Store.objects.filter(business=business, is_active=True)
             if "roles" in self.fields:
                 self.fields["roles"].queryset = Role.objects.filter(
                     business=business,
@@ -56,6 +60,9 @@ class EmployeeCreateForm(forms.Form):
         cleaned = super().clean()
         if cleaned.get("password") != cleaned.get("password_confirm"):
             self.add_error("password_confirm", "Passwords do not match")
+        if cleaned.get("username") and get_user_model().objects.filter(username=cleaned["username"]).exists():
+            self.add_error("username", "Username already exists")
+        _validate_employee_form(self, cleaned)
         return cleaned
 
 
@@ -73,10 +80,11 @@ class EmployeeUpdateForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         business = kwargs.pop("business")
+        self.user = kwargs.pop("user", None)
         allow_role_assignment = kwargs.pop("allow_role_assignment", True)
         super().__init__(*args, **kwargs)
-        self.fields["default_store"].queryset = Store.objects.filter(business=business)
-        self.fields["stores"].queryset = Store.objects.filter(business=business)
+        self.fields["default_store"].queryset = Store.objects.filter(business=business, is_active=True)
+        self.fields["stores"].queryset = Store.objects.filter(business=business, is_active=True)
         if "roles" in self.fields:
             self.fields["roles"].queryset = Role.objects.filter(
                 business=business,
@@ -93,7 +101,27 @@ class EmployeeUpdateForm(forms.Form):
         if password or confirm:
             if password != confirm:
                 self.add_error("password_confirm", "Passwords do not match")
+        _validate_employee_form(self, cleaned)
         return cleaned
+
+
+def _validate_employee_form(form, cleaned):
+    stores = cleaned.get("stores")
+    default_store = cleaned.get("default_store")
+    if default_store and stores and default_store not in stores:
+        form.add_error("default_store", "Default store must be assigned to the employee.")
+    if cleaned.get("password"):
+        current_user = getattr(form, "user", None)
+        candidate = get_user_model()(
+            username=cleaned.get("username", getattr(current_user, "username", "")),
+            email=cleaned.get("email", ""),
+            first_name=cleaned.get("first_name", ""),
+            last_name=cleaned.get("last_name", ""),
+        )
+        try:
+            validate_password(cleaned["password"], candidate)
+        except ValidationError as exc:
+            form.add_error("password", exc)
 
 
 def _manageable_businesses(user):
@@ -145,6 +173,7 @@ def employee_list(request):
 
 
 @login_required
+@transaction.atomic
 def employee_create(request):
     businesses = _manageable_businesses(request.user)
     if not businesses and not getattr(request.user, "is_superuser", False):
@@ -153,10 +182,10 @@ def employee_create(request):
     business = None
     if request.method == "POST":
         business_id = request.POST.get("business")
-        business = Business.objects.filter(pk=business_id).first()
+        business = next((b for b in businesses if str(b.pk) == business_id), None)
     else:
         business_id = request.GET.get("business_id")
-        business = Business.objects.filter(pk=business_id).first() if business_id else (businesses[0] if businesses else None)
+        business = next((b for b in businesses if str(b.pk) == business_id), None) if business_id else (businesses[0] if businesses else None)
 
     form = EmployeeCreateForm(
         data=request.POST or None,
@@ -198,6 +227,7 @@ def employee_create(request):
 
 
 @login_required
+@transaction.atomic
 def employee_edit(request, profile_id):
     profile = get_object_or_404(EmployeeProfile, pk=profile_id)
     require_permission(request.user, profile.business, "employees.manage")
@@ -220,6 +250,7 @@ def employee_edit(request, profile_id):
         data=request.POST or None,
         initial=initial,
         business=profile.business,
+        user=profile.user,
         allow_role_assignment=can_set_roles,
     )
 
@@ -237,6 +268,7 @@ def employee_edit(request, profile_id):
         update_employee_profile(
             profile=profile,
             default_store=form.cleaned_data.get("default_store"),
+            stores=form.cleaned_data.get("stores", []),
             telegram_chat_id=form.cleaned_data.get("telegram_chat_id"),
             is_active=form.cleaned_data.get("is_active"),
             actor=request.user,
@@ -248,7 +280,6 @@ def employee_edit(request, profile_id):
                 roles=form.cleaned_data.get("roles", []),
                 actor=request.user,
             )
-        set_employee_stores(profile=profile, stores=form.cleaned_data.get("stores", []), actor=request.user)
         messages.success(request, "Employee updated")
         return redirect("employees:list")
 

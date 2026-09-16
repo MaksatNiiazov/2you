@@ -5,10 +5,16 @@ from accounts.services import (
     require_permission,
     user_has_permission,
 )
-from core.utils import get_user_businesses
+from core.exceptions import PermissionDenied
+from core.utils import get_accessible_stores, get_user_businesses
 
 
 def has_perm(user, permission_code, *, store=None, business=None):
+    if store is not None:
+        if business is not None and store.business_id != business.pk:
+            return False
+        if not get_accessible_stores(user).filter(pk=store.pk).exists():
+            return False
     resolved_business = business or (store.business if store else None)
     if resolved_business is None:
         raise ValueError("store or business must be provided for permission checks")
@@ -19,7 +25,8 @@ def require_perm(user, permission_code, *, store=None, business=None):
     resolved_business = business or (store.business if store else None)
     if resolved_business is None:
         raise ValueError("store or business must be provided for permission checks")
-    return require_permission(user, resolved_business, permission_code)
+    if not has_perm(user, permission_code, store=store, business=business):
+        raise PermissionDenied(f"Missing permission or store access: {permission_code}")
 
 
 def require_store_permission(user, store, permission_code):
@@ -31,8 +38,6 @@ def user_has_store_permission(user, store, permission_code):
 
 
 def user_has_any_business_permission(user, permission_codes):
-    if getattr(user, "is_superuser", False):
-        return True
     for business in get_user_businesses(user):
         for code in permission_codes:
             if has_perm(user, code, business=business):
@@ -41,6 +46,9 @@ def user_has_any_business_permission(user, permission_codes):
 
 
 def get_effective_permissions(user, *, store=None, business=None):
+    if store is not None and (not get_accessible_stores(user).filter(pk=store.pk).exists()
+                              or (business is not None and store.business_id != business.pk)):
+        return set()
     resolved_business = business or (store.business if store else None)
     if resolved_business is None:
         return set()
@@ -49,6 +57,9 @@ def get_effective_permissions(user, *, store=None, business=None):
 
 def get_role_policy(user, *, store=None, business=None):
     resolved_business = business or (store.business if store else None)
+    if store is not None and (not get_accessible_stores(user).filter(pk=store.pk).exists()
+                              or (business is not None and store.business_id != business.pk)):
+        resolved_business = None
     if resolved_business is None:
         return {
             "ownership_mode": "owned_only",
@@ -60,7 +71,4 @@ def get_role_policy(user, *, store=None, business=None):
 
 
 def can_view_reports_all_stores(user, *, store=None, business=None):
-    resolved_business = business or (store.business if store else None)
-    if resolved_business is None:
-        return False
-    return can_view_all_reports(user, resolved_business)
+    return get_role_policy(user, store=store, business=business)["report_scope"] == "all_stores"

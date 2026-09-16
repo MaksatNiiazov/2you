@@ -2,16 +2,32 @@
 from django.utils import timezone
 
 from audit.services import log_action, record_stock_movement
+from audit.models import StockMovement
 from catalog.services import expand_barcode_candidates
 from catalog.models import ProductVariant
-from core.exceptions import BusinessMismatchError, InventorySessionStateError, NotFoundError
+from core.exceptions import BusinessMismatchError, ConflictError, InventorySessionStateError, NotFoundError
+from warehouse.services import require_stock_access, validate_warehouse, validate_variant, stock_quantity
 from .models import InventorySession, InventorySessionItem
+
+
+def _locked_session(session, actor, permission, expected_status):
+    session = InventorySession.objects.select_for_update().get(pk=session.pk)
+    require_stock_access(actor, session.store, permission)
+    validate_warehouse(session.store, session.warehouse)
+    if session.status != expected_status:
+        raise InventorySessionStateError(f"Session must be in {expected_status} state")
+    return session
 
 
 @transaction.atomic
 def start_session(*, store, warehouse, actor):
-    if warehouse.store_id != store.id:
-        raise BusinessMismatchError("Warehouse does not belong to store")
+    store = require_stock_access(actor, store, "inventory.session.start")
+    warehouse = validate_warehouse(store, warehouse)
+    # Complete all locks before recording the snapshot timestamp.
+    variants = list(ProductVariant.objects.select_for_update().filter(store=store).order_by("pk"))
+    for variant in variants:
+        validate_variant(store, variant)
+        stock_quantity(variant.on_hand_qty, allow_zero=True)
 
     session = InventorySession.objects.create(
         store=store,
@@ -21,14 +37,13 @@ def start_session(*, store, warehouse, actor):
         created_by=actor,
     )
 
-    variants = ProductVariant.objects.filter(store=store).values("id", "on_hand_qty")
     items = [
         InventorySessionItem(
             session=session,
-            variant_id=variant["id"],
-            expected_qty=variant["on_hand_qty"],
+            variant_id=variant.pk,
+            expected_qty=variant.on_hand_qty,
             counted_qty=0,
-            difference_qty=0,
+            difference_qty=-variant.on_hand_qty,
         )
         for variant in variants
     ]
@@ -41,8 +56,7 @@ def start_session(*, store, warehouse, actor):
 
 @transaction.atomic
 def scan_barcode(*, session, barcode, actor=None):
-    if session.status != InventorySession.Status.COUNTING:
-        raise InventorySessionStateError("Session is not in counting state")
+    session = _locked_session(session, actor, "inventory.session.start", InventorySession.Status.COUNTING)
 
     candidates = expand_barcode_candidates(barcode)
     variant = None
@@ -57,28 +71,24 @@ def scan_barcode(*, session, barcode, actor=None):
 
     if variant.store_id != session.store_id:
         raise BusinessMismatchError("Variant does not belong to store")
+    validate_variant(session.store, variant)
 
-    item, _ = InventorySessionItem.objects.select_for_update().get_or_create(
-        session=session,
-        variant=variant,
-        defaults={
-            "expected_qty": 0,
-            "counted_qty": 0,
-            "difference_qty": 0,
-        },
-    )
+    try:
+        item = InventorySessionItem.objects.select_for_update().get(session=session, variant=variant)
+    except InventorySessionItem.DoesNotExist:
+        raise ConflictError("Catalog changed after inventory snapshot; restart the inventory session") from None
 
     item.counted_qty += 1
     item.difference_qty = item.counted_qty - item.expected_qty
     item.save(update_fields=["counted_qty", "difference_qty"])
+    log_action(actor, "inventory.session.scan", item, after={"counted_qty": item.counted_qty}, business=session.store.business)
 
     return item
 
 
 @transaction.atomic
 def submit_session(*, session, actor):
-    if session.status != InventorySession.Status.COUNTING:
-        raise InventorySessionStateError("Session is not in counting state")
+    session = _locked_session(session, actor, "inventory.session.submit", InventorySession.Status.COUNTING)
 
     session.status = InventorySession.Status.SUBMITTED
     session.save(update_fields=["status"])
@@ -88,14 +98,22 @@ def submit_session(*, session, actor):
 
 @transaction.atomic
 def accept_session(*, session, actor):
-    if session.status != InventorySession.Status.SUBMITTED:
-        raise InventorySessionStateError("Session is not in submitted state")
-
-    items = InventorySessionItem.objects.select_for_update().filter(session=session)
-    variants = {
-        item.variant_id: item.variant
-        for item in ProductVariant.objects.select_for_update().filter(id__in=items.values_list("variant_id", flat=True))
-    }
+    session = _locked_session(session, actor, "inventory.session.accept", InventorySession.Status.SUBMITTED)
+    variants = {variant.pk: variant for variant in ProductVariant.objects.select_for_update().filter(store=session.store).order_by("pk")}
+    items = list(InventorySessionItem.objects.select_for_update().filter(session=session).order_by("variant_id"))
+    if not session.snapshot_at or set(variants) != {item.variant_id for item in items}:
+        raise ConflictError("Catalog changed after inventory snapshot; restart the inventory session")
+    if StockMovement.objects.filter(store=session.store, created_at__gte=session.snapshot_at).exists():
+        raise ConflictError("Stock moved during inventory; restart the inventory session")
+    for item in items:
+        variant = variants[item.variant_id]
+        validate_variant(session.store, variant)
+        stock_quantity(item.counted_qty, allow_zero=True)
+        if variant.on_hand_qty != item.expected_qty:
+            raise ConflictError("Stock changed after inventory snapshot; restart the inventory session")
+        # Derive from the actual count, including old sessions with zero differences.
+        item.difference_qty = item.counted_qty - item.expected_qty
+    InventorySessionItem.objects.bulk_update(items, ["difference_qty"])
 
     for item in items:
         if item.difference_qty == 0:
@@ -124,8 +142,7 @@ def accept_session(*, session, actor):
 
 @transaction.atomic
 def reject_session(*, session, actor, reason=""):
-    if session.status != InventorySession.Status.SUBMITTED:
-        raise InventorySessionStateError("Session is not in submitted state")
+    session = _locked_session(session, actor, "inventory.session.reject", InventorySession.Status.SUBMITTED)
 
     session.status = InventorySession.Status.REJECTED
     session.rejected_by = actor
@@ -139,9 +156,11 @@ def reject_session(*, session, actor, reason=""):
 
 @transaction.atomic
 def adjust_stock(*, variant, store, warehouse, new_qty, actor, reason="Manual correction"):
+    store = require_stock_access(actor, store, "inventory.session.accept")
+    warehouse = validate_warehouse(store, warehouse)
+    new_qty = stock_quantity(new_qty, allow_zero=True)
     variant = ProductVariant.objects.select_for_update().get(pk=variant.pk)
-    if variant.store_id != store.id or warehouse.store_id != store.id:
-        raise BusinessMismatchError("Variant or warehouse does not belong to store")
+    validate_variant(store, variant)
 
     delta = int(new_qty) - int(variant.on_hand_qty)
     if delta == 0:

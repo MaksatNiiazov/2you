@@ -1,6 +1,10 @@
 ﻿from decimal import Decimal
 
 from django.db import transaction
+from django import forms
+from django.core.exceptions import ValidationError
+
+from accounts.services import users_with_permission
 from django.db.models import Q
 from django.db.models.deletion import ProtectedError
 
@@ -22,6 +26,37 @@ from .models import (
 )
 
 _UNSET = object()
+
+
+def _price(value, *, nullable=False):
+    if value is None and nullable:
+        return None
+    try:
+        return forms.DecimalField(min_value=0, max_digits=12, decimal_places=2).clean(value)
+    except ValidationError as exc:
+        raise ConflictError("Цена должна быть конечным неотрицательным числом (до 2 знаков после запятой).") from exc
+
+
+def _validate_owner(business, owner):
+    if owner is not None and not users_with_permission(business, "admin.access").filter(pk=owner.pk).exists():
+        raise BusinessMismatchError("Владелец должен быть администратором этого бизнеса.")
+
+
+def _validate_color(product, color):
+    if product.business_id != color.business_id:
+        raise BusinessMismatchError("Цвет и товар принадлежат разным бизнесам.")
+
+
+def _validate_image(image):
+    try:
+        return forms.ImageField().clean(image)
+    except ValidationError as exc:
+        raise ConflictError("Загрузите корректное изображение.") from exc
+
+
+def _lock(obj):
+    # ModelForms have already overwritten the instance: use the persisted snapshot.
+    return type(obj).objects.select_for_update().get(pk=obj.pk)
 
 
 def _ensure_store_business_match(store, product, color, size):
@@ -266,7 +301,9 @@ def select_price_tag_template_for_store(*, store, template, actor=None):
     return state
 
 
+@transaction.atomic
 def create_product(*, business, name, description="", owner_admin=None, actor=None):
+    _validate_owner(business, owner_admin)
     product = Product.objects.create(
         business=business,
         name=name,
@@ -277,58 +314,69 @@ def create_product(*, business, name, description="", owner_admin=None, actor=No
     return product
 
 
-def update_product(*, product, name=None, description=None, owner_admin=None, is_active=None, actor=None):
-    before = {"name": product.name, "description": product.description, "owner_admin_id": product.owner_admin_id}
+@transaction.atomic
+def update_product(*, product, name=None, description=None, owner_admin=_UNSET, is_active=None, actor=None):
+    product = _lock(product)
+    before = {"name": product.name, "description": product.description, "owner_admin_id": product.owner_admin_id, "is_active": product.is_active}
     if name is not None:
         product.name = name
     if description is not None:
         product.description = description
-    if owner_admin is not None:
+    if owner_admin is not _UNSET:
+        _validate_owner(product.business, owner_admin)
         product.owner_admin = owner_admin
     if is_active is not None:
         product.is_active = is_active
     product.save(update_fields=["name", "description", "owner_admin", "is_active"])
-    log_action(actor, "product.update", product, before=before, after={"name": product.name})
+    log_action(actor, "product.update", product, before=before, after={"name": product.name, "description": product.description, "owner_admin_id": product.owner_admin_id, "is_active": product.is_active})
     return product
 
 
+@transaction.atomic
 def create_color(*, business, name, code="", actor=None):
     color = Color.objects.create(business=business, name=name, code=code)
     log_action(actor, "color.create", color, after={"name": name})
     return color
 
 
+@transaction.atomic
 def update_color(*, color, name=None, code=None, actor=None):
+    color = _lock(color)
     before = {"name": color.name, "code": color.code}
     if name is not None:
         color.name = name
     if code is not None:
         color.code = code
     color.save(update_fields=["name", "code"])
-    log_action(actor, "color.update", color, before=before, after={"name": color.name})
+    log_action(actor, "color.update", color, before=before, after={"name": color.name, "code": color.code})
     return color
 
 
+@transaction.atomic
 def create_size(*, business, name, sort_order=0, actor=None):
     size = Size.objects.create(business=business, name=name, sort_order=sort_order)
     log_action(actor, "size.create", size, after={"name": name})
     return size
 
 
+@transaction.atomic
 def update_size(*, size, name=None, sort_order=None, actor=None):
+    size = _lock(size)
     before = {"name": size.name, "sort_order": size.sort_order}
     if name is not None:
         size.name = name
     if sort_order is not None:
         size.sort_order = sort_order
     size.save(update_fields=["name", "sort_order"])
-    log_action(actor, "size.update", size, before=before, after={"name": size.name})
+    log_action(actor, "size.update", size, before=before, after={"name": size.name, "sort_order": size.sort_order})
     return size
 
 
 @transaction.atomic
 def create_variant(*, store, product, color, size, sell_price, purchase_price=None, barcode=None, actor=None):
     _ensure_store_business_match(store, product, color, size)
+    sell_price = _price(sell_price)
+    purchase_price = _price(purchase_price, nullable=True)
     if ProductVariant.objects.filter(store=store, product=product, color=color, size=size).exists():
         raise ConflictError("Вариант с таким цветом и размером уже существует.")
 
@@ -345,12 +393,12 @@ def create_variant(*, store, product, color, size, sell_price, purchase_price=No
         color=color,
         size=size,
         barcode=final_barcode,
-        sell_price=Decimal(sell_price),
-        purchase_price=Decimal(purchase_price) if purchase_price is not None else None,
+        sell_price=sell_price,
+        purchase_price=purchase_price,
         on_hand_qty=0,
     )
 
-    log_action(actor, "variant.create", variant, before=None, after={"barcode": final_barcode})
+    log_action(actor, "variant.create", variant, before=None, after={"barcode": final_barcode}, business=store.business)
     return variant
 
 
@@ -423,6 +471,8 @@ def create_product_with_variants(
 
 @transaction.atomic
 def update_sell_price(*, variant, new_price, actor=None):
+    new_price = _price(new_price)
+    variant = _lock(variant)
     old_price = variant.sell_price
     if old_price == new_price:
         return variant
@@ -442,12 +492,15 @@ def update_sell_price(*, variant, new_price, actor=None):
         variant,
         before={"sell_price": str(old_price)},
         after={"sell_price": str(variant.sell_price)},
+        business=variant.store.business,
     )
     return variant
 
 
 @transaction.atomic
 def update_purchase_price(*, variant, new_price, actor=None):
+    new_price = _price(new_price, nullable=True)
+    variant = _lock(variant)
     old_price = variant.purchase_price
     if old_price == new_price:
         return variant
@@ -467,15 +520,18 @@ def update_purchase_price(*, variant, new_price, actor=None):
         variant,
         before={"purchase_price": str(old_price) if old_price is not None else None},
         after={"purchase_price": str(variant.purchase_price) if variant.purchase_price is not None else None},
+        business=variant.store.business,
     )
     return variant
 
 
+@transaction.atomic
 def update_variant_status(*, variant, is_active, actor=None):
+    variant = _lock(variant)
     before = {"is_active": variant.is_active}
     variant.is_active = is_active
     variant.save(update_fields=["is_active"])
-    log_action(actor, "variant.status.update", variant, before=before, after={"is_active": is_active})
+    log_action(actor, "variant.status.update", variant, before=before, after={"is_active": is_active}, business=variant.store.business)
     return variant
 
 
@@ -492,6 +548,7 @@ def update_variant_details(
     actor=None,
     allow_purchase_price=False,
 ):
+    variant = _lock(variant)
     barcode_value = (barcode or "").strip()
     if not barcode_value:
         raise ConflictError("Штрихкод обязателен.")
@@ -533,13 +590,14 @@ def update_variant_details(
             variant,
             before=before,
             after={"color_id": variant.color_id, "size_id": variant.size_id, "barcode": variant.barcode},
+            business=variant.store.business,
         )
 
-    update_sell_price(variant=variant, new_price=sell_price, actor=actor)
+    variant = update_sell_price(variant=variant, new_price=sell_price, actor=actor)
     if allow_purchase_price:
-        update_purchase_price(variant=variant, new_price=purchase_price, actor=actor)
+        variant = update_purchase_price(variant=variant, new_price=purchase_price, actor=actor)
     if is_active is not None and is_active != variant.is_active:
-        update_variant_status(variant=variant, is_active=is_active, actor=actor)
+        variant = update_variant_status(variant=variant, is_active=is_active, actor=actor)
 
     return variant
 
@@ -561,12 +619,26 @@ def update_product_with_variants(
     allow_purchase_price=False,
     can_manage_images=False,
 ):
+    product = _lock(product)
+    if product.business_id != store.business_id:
+        raise BusinessMismatchError("Товар и магазин принадлежат разным бизнесам.")
+    # Check every supplied relation before changing any part of the aggregate.
+    for variant in [entry["variant"] for entry in variant_updates or []] + list(variant_deletes or []):
+        persisted = _lock(variant)
+        if persisted.store_id != store.id or persisted.product_id != product.id:
+            raise ConflictError("Вариант не принадлежит этому товару и магазину.")
+    for model, ids, scope in (
+        (ProductImage, delete_product_image_ids, {"product": product}),
+        (ProductColorImage, delete_color_image_ids, {"image_set__product": product}),
+    ):
+        if ids and model.objects.filter(pk__in=set(ids), **scope).count() != len(set(ids)):
+            raise ConflictError("Изображение не принадлежит этому товару.")
     if product_data:
         update_product(
             product=product,
             name=product_data.get("name"),
             description=product_data.get("description"),
-            owner_admin=product_data.get("owner_admin"),
+            owner_admin=product_data.get("owner_admin", _UNSET),
             actor=actor,
         )
 
@@ -578,7 +650,7 @@ def update_product_with_variants(
             color=entry["color"],
             size=entry["size"],
             sell_price=entry["sell_price"],
-            purchase_price=entry.get("purchase_price"),
+            purchase_price=entry.get("purchase_price") if allow_purchase_price else None,
             barcode=entry["barcode"],
             is_active=entry.get("is_active"),
             actor=actor,
@@ -635,79 +707,104 @@ def update_product_with_variants(
     return product
 
 
+@transaction.atomic
 def create_product_image(*, product, image, sort_order=0, actor=None):
+    image = _validate_image(image)
     product_image = ProductImage.objects.create(product=product, image=image, sort_order=sort_order)
-    log_action(actor, "product.image.create", product_image, after={"product_id": product.id})
+    log_action(actor, "product.image.create", product_image, after={"product_id": product.id}, business=product.business)
     return product_image
 
 
+@transaction.atomic
 def update_product_image(*, product_image, sort_order=None, actor=None):
+    product_image = _lock(product_image)
     before = {"sort_order": product_image.sort_order}
     if sort_order is not None:
         product_image.sort_order = sort_order
     product_image.save(update_fields=["sort_order"])
-    log_action(actor, "product.image.update", product_image, before=before, after={"sort_order": product_image.sort_order})
+    log_action(actor, "product.image.update", product_image, before=before, after={"sort_order": product_image.sort_order}, business=product_image.product.business)
     return product_image
 
 
+@transaction.atomic
 def delete_product_image(*, product_image, actor=None):
-    log_action(actor, "product.image.delete", product_image, before={"id": product_image.id})
+    product_image = _lock(product_image)
+    log_action(actor, "product.image.delete", product_image, before={"id": product_image.id}, business=product_image.product.business)
     product_image.delete()
 
 
+@transaction.atomic
 def create_color_image_set(*, product, color, sort_order=0, actor=None):
+    _validate_color(product, color)
     image_set = ProductColorImageSet.objects.create(product=product, color=color, sort_order=sort_order)
-    log_action(actor, "product.color_image_set.create", image_set, after={"product_id": product.id})
+    log_action(actor, "product.color_image_set.create", image_set, after={"product_id": product.id, "color_id": color.id}, business=product.business)
     return image_set
 
 
+@transaction.atomic
 def ensure_color_image_set(*, product, color, sort_order=0, actor=None):
+    product = _lock(product)
+    _validate_color(product, color)
     image_set = ProductColorImageSet.objects.filter(product=product, color=color).first()
     if image_set:
         return image_set
     return create_color_image_set(product=product, color=color, sort_order=sort_order, actor=actor)
 
 
+@transaction.atomic
 def update_color_image_set(*, image_set, sort_order=None, actor=None):
+    image_set = _lock(image_set)
+    _validate_color(image_set.product, image_set.color)
     before = {"sort_order": image_set.sort_order}
     if sort_order is not None:
         image_set.sort_order = sort_order
     image_set.save(update_fields=["sort_order"])
-    log_action(actor, "product.color_image_set.update", image_set, before=before, after={"sort_order": image_set.sort_order})
+    log_action(actor, "product.color_image_set.update", image_set, before=before, after={"sort_order": image_set.sort_order}, business=image_set.product.business)
     return image_set
 
 
+@transaction.atomic
 def delete_color_image_set(*, image_set, actor=None):
-    log_action(actor, "product.color_image_set.delete", image_set, before={"id": image_set.id})
+    image_set = _lock(image_set)
+    log_action(actor, "product.color_image_set.delete", image_set, before={"id": image_set.id}, business=image_set.product.business)
     image_set.delete()
 
 
+@transaction.atomic
 def create_color_image(*, image_set, image, sort_order=0, actor=None):
+    image_set = _lock(image_set)
+    _validate_color(image_set.product, image_set.color)
+    image = _validate_image(image)
     color_image = ProductColorImage.objects.create(image_set=image_set, image=image, sort_order=sort_order)
-    log_action(actor, "product.color_image.create", color_image, after={"image_set_id": image_set.id})
+    log_action(actor, "product.color_image.create", color_image, after={"image_set_id": image_set.id}, business=image_set.product.business)
     return color_image
 
 
+@transaction.atomic
 def update_color_image(*, color_image, sort_order=None, actor=None):
+    color_image = _lock(color_image)
     before = {"sort_order": color_image.sort_order}
     if sort_order is not None:
         color_image.sort_order = sort_order
     color_image.save(update_fields=["sort_order"])
-    log_action(actor, "product.color_image.update", color_image, before=before, after={"sort_order": color_image.sort_order})
+    log_action(actor, "product.color_image.update", color_image, before=before, after={"sort_order": color_image.sort_order}, business=color_image.image_set.product.business)
     return color_image
 
 
+@transaction.atomic
 def delete_color_image(*, color_image, actor=None):
-    log_action(actor, "product.color_image.delete", color_image, before={"id": color_image.id})
+    color_image = _lock(color_image)
+    log_action(actor, "product.color_image.delete", color_image, before={"id": color_image.id}, business=color_image.image_set.product.business)
     color_image.delete()
 
 
 @transaction.atomic
 def delete_variant(*, variant, actor=None):
+    variant = _lock(variant)
     if variant.on_hand_qty != 0:
         raise ConflictError("Нельзя удалить вариант с остатком на складе.")
     try:
-        log_action(actor, "variant.delete", variant, before={"id": variant.id})
+        log_action(actor, "variant.delete", variant, before={"id": variant.id}, business=variant.store.business)
         variant.delete()
     except ProtectedError as exc:
         raise ConflictError("Нельзя удалить вариант с операциями продаж.") from exc

@@ -15,6 +15,7 @@ from core.permissions import can_view_reports_all_stores, require_store_permissi
 from core.utils import build_page_window, paginate_queryset
 from pos.models import SaleItem, SalePayment, SaleReceipt
 from reports.utils import build_workbook, workbook_response
+from reports.services import payment_ledger, profit_ledger
 
 MONTH_LABELS = [
     "Янв",
@@ -58,7 +59,7 @@ def _parse_range(request, default_start, default_end):
     if start and end and start > end:
         messages.error(request, "Дата начала больше даты окончания.")
         start, end = end, start
-    return start, end, start.isoformat(), end.isoformat()
+    return start, end, start.isoformat() if start else "", end.isoformat() if end else ""
 
 
 def _resolve_scope(request):
@@ -86,6 +87,8 @@ def _iter_months(start, end):
     end_month = end.replace(day=1)
     while current <= end_month:
         yield current
+        if current == end_month:
+            break
         year = current.year + (current.month // 12)
         month = 1 if current.month == 12 else current.month + 1
         current = current.replace(year=year, month=month)
@@ -164,7 +167,7 @@ def monthly_sales_report(request):
     if request.GET.get("export") == "1":
         require_store_permission(request.user, store, "reports.export")
 
-    receipts = SaleReceipt.objects.exclude(status=SaleReceipt.Status.CANCELLED)
+    receipts = SaleReceipt.objects.filter(store__business=store.business).exclude(status=SaleReceipt.Status.CANCELLED)
     if not is_all:
         receipts = receipts.filter(store=store)
     receipts = receipts.filter(created_at__date__gte=start_date, created_at__date__lte=end_date)
@@ -246,7 +249,7 @@ def weekday_sales_report(request):
     if request.GET.get("export") == "1":
         require_store_permission(request.user, store, "reports.export")
 
-    receipts = SaleReceipt.objects.exclude(status=SaleReceipt.Status.CANCELLED)
+    receipts = SaleReceipt.objects.filter(store__business=store.business).exclude(status=SaleReceipt.Status.CANCELLED)
     if not is_all:
         receipts = receipts.filter(store=store)
     receipts = receipts.filter(created_at__date__gte=start_date, created_at__date__lte=end_date)
@@ -338,6 +341,7 @@ def daily_sales_dynamics_report(request):
     if month_raw:
         try:
             year, month = [int(value) for value in month_raw.split("-", 1)]
+            date(year, month, 1)
         except ValueError:
             messages.error(request, "Некорректный месяц.")
             year, month = today.year, today.month
@@ -349,7 +353,7 @@ def daily_sales_dynamics_report(request):
     if request.GET.get("export") == "1":
         require_store_permission(request.user, store, "reports.export")
 
-    receipts = SaleReceipt.objects.exclude(status=SaleReceipt.Status.CANCELLED)
+    receipts = SaleReceipt.objects.filter(store__business=store.business).exclude(status=SaleReceipt.Status.CANCELLED)
     if not is_all:
         receipts = receipts.filter(store=store)
     receipts = receipts.filter(created_at__date__gte=start_date, created_at__date__lte=end_date)
@@ -416,37 +420,15 @@ def daily_sales_dynamics_report(request):
 
 @login_required
 def daily_cash_report(request):
-    report_date = request.GET.get("date") or str(timezone.localdate())
+    report_date = _parse_date(request.GET.get("date"), "Дата", request) or timezone.localdate()
     export = request.GET.get("export") == "1"
 
     store = _resolve_store(request)
     require_store_permission(request.user, store, "reports.view")
     if export:
         require_store_permission(request.user, store, "reports.export")
-    receipts = SaleReceipt.objects.filter(store=store, created_at__date=report_date)
-
-    receipts = receipts.exclude(status=SaleReceipt.Status.CANCELLED)
-    payments = SalePayment.objects.filter(receipt__in=receipts).select_related("receipt", "receipt__store")
-    money_output = DecimalField(max_digits=12, decimal_places=2)
-    method_totals = (
-        payments.values("payment_method")
-        .annotate(total=Coalesce(Sum("amount"), Value(0, output_field=money_output)))
-        .order_by("payment_method")
-    )
-    method_map = {key: total for key, total in SalePayment.PaymentMethod.choices}
-    totals = {row["payment_method"]: row["total"] for row in method_totals}
-    total_amount = payments.aggregate(total=Coalesce(Sum("amount"), Value(0, output_field=money_output)))["total"]
-
-    rows = [
-        [
-            payment.receipt.id,
-            payment.receipt.store.name,
-            method_map.get(payment.payment_method, payment.payment_method),
-            payment.amount,
-            payment.receipt.created_at,
-        ]
-        for payment in payments
-    ]
+    rows, totals = payment_ledger(store, report_date, report_date)
+    total_amount = sum(totals.values(), Decimal("0"))
 
     if export:
         workbook = build_workbook(
@@ -465,7 +447,7 @@ def daily_cash_report(request):
         "reports/daily_cash.html",
         {
             "store": store,
-            "date": report_date,
+            "date": report_date.isoformat(),
             "total": total_amount,
             "totals": totals,
             "rows": page_obj.object_list,
@@ -480,8 +462,7 @@ def daily_cash_report(request):
 
 @login_required
 def profit_report(request):
-    date_from = request.GET.get("from")
-    date_to = request.GET.get("to")
+    start, end, date_from, date_to = _parse_range(request, None, None)
     export = request.GET.get("export") == "1"
 
     store = _resolve_store(request)
@@ -489,29 +470,10 @@ def profit_report(request):
     require_store_permission(request.user, store, "catalog.view_purchase_price")
     if export:
         require_store_permission(request.user, store, "reports.export")
-    sale_items = SaleItem.objects.select_related("receipt", "variant", "variant__product").filter(
-        receipt__store=store
-    )
-
-    if date_from:
-        sale_items = sale_items.filter(receipt__created_at__date__gte=date_from)
-    if date_to:
-        sale_items = sale_items.filter(receipt__created_at__date__lte=date_to)
-
-    rows = []
-    total_profit = 0
-    for item in sale_items:
-        purchase_price = item.variant.purchase_price or 0
-        profit = (item.unit_price - purchase_price) * item.qty
-        total_profit += profit
-        rows.append([
-            item.receipt.id,
-            item.variant.product.name,
-            item.qty,
-            item.unit_price,
-            purchase_price,
-            profit,
-        ])
+    rows, known_profit, unknown_count = profit_ledger(store, start, end)
+    total_profit = known_profit if not unknown_count else "Неизвестно (нет исторической себестоимости)"
+    if unknown_count:
+        messages.warning(request, "Есть позиции без исторической себестоимости; итоговая прибыль неизвестна.")
 
     if export:
         workbook = build_workbook(
@@ -532,6 +494,8 @@ def profit_report(request):
             "store": store,
             "rows": page_obj.object_list,
             "total_profit": total_profit,
+            "known_profit": known_profit,
+            "unknown_cost_count": unknown_count,
             "date_from": date_from or "",
             "date_to": date_to or "",
             "page_obj": page_obj,
@@ -593,31 +557,17 @@ def inventory_report(request):
 
 @login_required
 def payment_report(request):
-    date_from = request.GET.get("from")
-    date_to = request.GET.get("to")
+    start, end, date_from, date_to = _parse_range(request, None, None)
     export = request.GET.get("export") == "1"
 
     store = _resolve_store(request)
     require_store_permission(request.user, store, "reports.view")
     if export:
         require_store_permission(request.user, store, "reports.export")
-    receipts = SaleReceipt.objects.exclude(status=SaleReceipt.Status.CANCELLED).filter(store=store)
-
-    if date_from:
-        receipts = receipts.filter(created_at__date__gte=date_from)
-    if date_to:
-        receipts = receipts.filter(created_at__date__lte=date_to)
-
-    payments = SalePayment.objects.filter(receipt__in=receipts)
-    money_output = DecimalField(max_digits=12, decimal_places=2)
-    rows = (
-        payments.values("payment_method")
-        .annotate(total=Coalesce(Sum("amount"), Value(0, output_field=money_output)))
-        .order_by("payment_method")
-    )
+    _, totals = payment_ledger(store, start, end)
     rendered_rows = [
-        [dict(SalePayment.PaymentMethod.choices).get(row["payment_method"], row["payment_method"]), row["total"]]
-        for row in rows
+        [dict(SalePayment.PaymentMethod.choices).get(method, method), total]
+        for method, total in sorted(totals.items())
     ]
 
     if export:

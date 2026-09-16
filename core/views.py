@@ -5,49 +5,31 @@ from django.db.models import DecimalField, Sum, Value
 from django.db.models.functions import Coalesce
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.http import JsonResponse
+from django.db import connection
+from django.views.decorators.http import require_GET
+from core.context_processors import build_navigation
+from core.utils import is_store_switch_blocked
 
 from audit.services import log_action
 from catalog.models import ProductVariant
 from core.permissions import user_has_any_business_permission
 from core.utils import get_accessible_stores, is_cashdesk_open
-from pos.models import CashDeskSession, SaleReceipt
+from pos.models import CashDeskSession, SaleReceipt, Refund
+
+
+@require_GET
+def health(request):
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT 1")
+    return JsonResponse({"status": "ok"})
 
 
 @login_required
 def home(request):
-    nav = {
-        "pos": user_has_any_business_permission(request.user, ["pos.sale.create"]),
-        "cash_history": user_has_any_business_permission(
-            request.user,
-            ["pos.history.view", "pos.history.view_all"],
-        ),
-        "warehouse": user_has_any_business_permission(
-            request.user,
-            [
-                "warehouse.view",
-                "warehouse.writeoff",
-                "warehouse.transfer",
-            ],
-        ),
-        "purchases": user_has_any_business_permission(
-            request.user, ["purchasing.shipment.create", "purchasing.shipment.confirm"]
-        ),
-        "catalog": user_has_any_business_permission(
-            request.user,
-            [
-                "catalog.create_products",
-                "catalog.edit_products",
-                "catalog.variant.manage",
-                "catalog.price.manage",
-            ],
-        ),
-        "reports": user_has_any_business_permission(request.user, ["reports.view"]),
-        "administration": user_has_any_business_permission(
-            request.user,
-            ["stores.manage", "employees.manage", "users.manage", "roles.manage", "admin.access"],
-        ),
-    }
     active_store = getattr(request, "active_store", None)
+    nav = build_navigation(request.user, store=active_store)
     store_ids = [active_store.id] if active_store else []
 
     show_sales = nav["reports"] or nav["pos"] or nav["cash_history"]
@@ -75,6 +57,10 @@ def home(request):
             )
         )["total"]
         today_sales_count = receipts.count()
+        refunded_today = Refund.objects.filter(
+            receipt__store_id__in=store_ids, created_at__date=timezone.localdate()
+        ).aggregate(total=Sum("total_amount"))["total"] or 0
+        today_sales_total -= refunded_today
 
     if store_ids and show_stock:
         low_stock_base = ProductVariant.objects.filter(
@@ -141,27 +127,24 @@ def store_select(request):
     stores = get_accessible_stores(request.user)
     active_store_id = request.session.get("active_store_id")
     is_superuser = getattr(request.user, "is_superuser", False)
-    if active_store_id and not is_superuser:
-        return redirect("core:home")
-
     active_store = stores.filter(id=active_store_id).first() if active_store_id else None
-    switch_blocked = is_cashdesk_open(active_store) if active_store else False
+    switch_blocked = is_store_switch_blocked(request.user)
     block_message = "Закройте смену кассы перед сменой магазина."
-    can_switch = is_superuser and not switch_blocked
+    can_switch = not switch_blocked
 
     if request.method == "POST":
         if switch_blocked:
             messages.error(request, block_message)
             return redirect("core:home")
         store_id = request.POST.get("store_id")
-        store = stores.filter(id=store_id).first()
+        store = stores.filter(id=store_id).first() if str(store_id or "").isdigit() else None
         if not store:
             messages.error(request, "Выберите доступный магазин.")
         else:
             previous_store_id = active_store.id if active_store else None
             request.session["active_store_id"] = store.id
             request.session.modified = True
-            if is_superuser and store.id != previous_store_id:
+            if store.id != previous_store_id:
                 log_action(
                     request.user,
                     "store.switch",
@@ -171,7 +154,10 @@ def store_select(request):
                     metadata={"from": previous_store_id, "to": store.id},
                     business=store.business,
                 )
-            return redirect(request.POST.get("next") or "core:home")
+            next_url = request.POST.get("next") or "/"
+            if not url_has_allowed_host_and_scheme(next_url, {request.get_host()}, require_https=request.is_secure()):
+                next_url = "/"
+            return redirect(next_url)
 
     return render(
         request,

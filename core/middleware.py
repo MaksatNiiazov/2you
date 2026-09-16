@@ -1,7 +1,6 @@
 from django.shortcuts import redirect
 from django.urls import reverse
 
-from core.models import Store
 from core.utils import get_accessible_stores
 
 
@@ -12,6 +11,7 @@ class ActiveStoreMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        request.active_store = None
         user = request.user
         if not getattr(user, "is_authenticated", False):
             return self.get_response(request)
@@ -21,19 +21,19 @@ class ActiveStoreMiddleware:
             return self.get_response(request)
 
         select_url = reverse("core:store_select")
-        if path == select_url:
+        if path in (select_url, reverse("login"), reverse("logout"), "/health/"):
             return self.get_response(request)
 
         active_store = None
         store_id = request.session.get(self.session_key)
         if store_id:
-            active_store = Store.objects.filter(id=store_id).first()
+            try:
+                store_id = int(store_id)
+            except (TypeError, ValueError, OverflowError):
+                store_id = None
+            active_store = get_accessible_stores(user).filter(id=store_id).first()
             if active_store is None:
                 request.session.pop(self.session_key, None)
-        if active_store is not None and not getattr(user, "is_superuser", False):
-            if not get_accessible_stores(user).filter(id=active_store.id).exists():
-                request.session.pop(self.session_key, None)
-                active_store = None
 
         if active_store is None:
             stores = get_accessible_stores(user)

@@ -12,12 +12,22 @@ class MultiImageInput(FileInput):
     allow_multiple_selected = True
 
 
+class MultiImageField(forms.ImageField):
+    widget = MultiImageInput
+
+    def clean(self, data, initial=None):
+        if not data:
+            return [] if not self.required else [super().clean(None, initial)]
+        files = data if isinstance(data, (list, tuple)) else [data]
+        return [super(MultiImageField, self).clean(item, initial) for item in files]
+
+
 class ProductCreateForm(forms.Form):
     store = forms.ModelChoiceField(queryset=Store.objects.none())
     name = forms.CharField(max_length=255)
     description = forms.CharField(widget=forms.Textarea, required=False)
     owner_admin = forms.ModelChoiceField(queryset=get_user_model().objects.none(), required=False)
-    product_images = forms.FileField(
+    product_images = MultiImageField(
         required=False,
         widget=MultiImageInput(attrs={"multiple": True}),
     )
@@ -56,8 +66,8 @@ class ProductEditForm(forms.Form):
 class VariantForm(forms.Form):
     color = forms.ModelChoiceField(queryset=Color.objects.none())
     size = forms.ModelChoiceField(queryset=Size.objects.none())
-    sell_price = forms.DecimalField(max_digits=12, decimal_places=2)
-    purchase_price = forms.DecimalField(max_digits=12, decimal_places=2, required=False)
+    sell_price = forms.DecimalField(max_digits=12, decimal_places=2, min_value=0)
+    purchase_price = forms.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
 
     def __init__(self, *args, **kwargs):
         business = kwargs.pop("business")
@@ -74,8 +84,8 @@ class VariantEditForm(forms.Form):
     variant_id = forms.IntegerField(widget=forms.HiddenInput(), required=False)
     color = forms.ModelChoiceField(queryset=Color.objects.none(), required=False)
     size = forms.ModelChoiceField(queryset=Size.objects.none(), required=False)
-    sell_price = forms.DecimalField(max_digits=12, decimal_places=2, required=False)
-    purchase_price = forms.DecimalField(max_digits=12, decimal_places=2, required=False)
+    sell_price = forms.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
+    purchase_price = forms.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
     barcode = forms.CharField(max_length=64, required=False)
     is_active = forms.BooleanField(required=False)
 
@@ -99,7 +109,7 @@ class VariantEditForm(forms.Form):
 
 class ColorImageForm(forms.Form):
     color = forms.ModelChoiceField(queryset=Color.objects.none())
-    images = forms.FileField(
+    images = MultiImageField(
         required=False,
         widget=MultiImageInput(attrs={"multiple": True}),
     )
