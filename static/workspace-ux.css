@@ -90,10 +90,11 @@
 .purchase-empty-icon{display:grid;place-items:center;width:30px;height:30px;margin-bottom:3px;border-radius:9px;background:var(--surface);color:var(--primary);font-size:20px}
 
 /* Give dense data tables room to breathe and scroll instead of squeezing labels. */
-.movement-table{min-width:1120px}
+.movement-table{min-width:1280px}
 .movement-table .movement-date,.movement-table td:nth-child(6),.movement-table td:nth-child(7),.movement-table td:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
 .movement-table td:nth-child(2){min-width:170px}
-.movement-table td:nth-child(8),.movement-table td:nth-child(9){min-width:140px}
+.movement-table td:nth-child(8),.movement-table td:nth-child(9){min-width:160px;white-space:nowrap}
+.movement-scroll-hint{margin-bottom:9px}
 .catalog-list-table{min-width:760px}
 .stock-overview-table{min-width:820px}
 .warehouse-operation-table{min-width:820px}
