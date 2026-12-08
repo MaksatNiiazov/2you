@@ -373,27 +373,99 @@
         lastResults = results;
         lastResultsQuery = query;
         if (!results.length) {
-            resultsEl.innerHTML = '<div class="lookup-empty">Ничего не найдено.</div>';
+            resultsEl.replaceChildren();
+            const empty = document.createElement('div');
+            empty.className = 'lookup-empty';
+            empty.textContent = 'Ничего не найдено.';
+            resultsEl.append(empty);
             resultsEl.classList.remove('is-hidden');
             return;
         }
-        const purchaseHeader = canViewPurchasePrice ? '<th>Закупка</th>' : '';
-        const rows = results.map((item) => {
-            const barcodeLabel = item.barcode_display || item.barcode;
-            const purchaseCell = canViewPurchasePrice ? `<td>${item.purchase_price || '-'}</td>` : '';
-            return `<tr><td>${item.product}</td><td>${item.color}</td><td>${item.print || "—"}</td><td>${item.size}</td><td>${barcodeLabel}</td>${purchaseCell}<td>${item.stock}</td><td><button type="button" class="btn btn-secondary btn-xs" data-barcode="${item.barcode}">Выбрать</button></td></tr>`;
-        }).join('');
-        resultsEl.innerHTML = `<table class="table"><thead><tr><th>Товар</th><th>Цвета</th><th>Принт</th><th>Размер</th><th>Штрихкод</th>${purchaseHeader}<th>Остаток</th><th>Действие</th></tr></thead><tbody>${rows}</tbody></table>`;
-        resultsEl.classList.remove('is-hidden');
-        resultsEl.querySelectorAll('button[data-barcode]').forEach((button) => {
-            button.addEventListener('click', () => {
-                const barcode = button.getAttribute('data-barcode');
-                const item = lastResults.find((row) => row.barcode === barcode);
-                if (!item) return;
-                selectVariant(item);
-                if (qtyInput) { qtyInput.focus(); qtyInput.select(); }
-            });
+
+        const groups = new Map();
+        results.forEach((item) => {
+            const groupKey = item.product_id || item.product;
+            if (!groups.has(groupKey)) groups.set(groupKey, { product: item.product, items: [] });
+            groups.get(groupKey).items.push(item);
         });
+
+        const list = document.createElement('div');
+        list.className = 'shipment-lookup-groups';
+        groups.forEach((group) => {
+            const section = document.createElement('section');
+            section.className = 'shipment-lookup-group';
+            section.setAttribute('aria-label', group.product);
+
+            const heading = document.createElement('div');
+            heading.className = 'shipment-lookup-group-heading';
+            const productName = document.createElement('strong');
+            productName.textContent = group.product;
+            const count = group.items.length;
+            const countLabel = document.createElement('span');
+            const remainder100 = count % 100;
+            const remainder10 = count % 10;
+            const noun = remainder100 >= 11 && remainder100 <= 14
+                ? 'вариантов'
+                : remainder10 === 1
+                    ? 'вариант'
+                    : remainder10 >= 2 && remainder10 <= 4
+                        ? 'варианта'
+                        : 'вариантов';
+            countLabel.textContent = `${count} ${noun}`;
+            heading.append(productName, countLabel);
+
+            const variants = document.createElement('div');
+            variants.className = 'shipment-lookup-variants';
+            group.items.forEach((item) => {
+                const barcodeLabel = item.barcode_display || item.barcode || '';
+                const specs = [
+                    item.color && item.color !== 'Не указан' ? item.color : '',
+                    item.print && item.print !== '—' ? `Принт ${item.print}` : '',
+                    item.size ? `Размер ${item.size}` : '',
+                ].filter(Boolean).join(' · ') || 'Без параметров';
+
+                const option = document.createElement('button');
+                option.type = 'button';
+                option.className = 'shipment-lookup-option';
+                option.dataset.barcode = item.barcode;
+                option.setAttribute('aria-label', `Выбрать ${group.product}: ${specs}, штрихкод ${barcodeLabel}`);
+
+                const specification = document.createElement('span');
+                specification.className = 'shipment-lookup-option-spec';
+                specification.textContent = specs;
+
+                const meta = document.createElement('span');
+                meta.className = 'shipment-lookup-option-meta';
+                const barcode = document.createElement('span');
+                barcode.textContent = `ШК ${barcodeLabel}`;
+                meta.append(barcode);
+                if (canViewPurchasePrice) {
+                    const price = document.createElement('span');
+                    price.textContent = `Закупка ${item.purchase_price || '—'}`;
+                    meta.append(price);
+                }
+
+                const stock = document.createElement('span');
+                stock.className = 'shipment-lookup-option-stock';
+                stock.textContent = `Остаток ${item.stock}`;
+
+                const action = document.createElement('span');
+                action.className = 'shipment-lookup-option-action';
+                action.textContent = 'Выбрать';
+
+                option.append(specification, meta, stock, action);
+                option.addEventListener('click', () => {
+                    selectVariant(item);
+                    if (qtyInput) { qtyInput.focus(); qtyInput.select(); }
+                });
+                variants.append(option);
+            });
+
+            section.append(heading, variants);
+            list.append(section);
+        });
+        resultsEl.replaceChildren(list);
+        resultsEl.classList.remove('is-hidden');
     }
 
     function fetchResults(value) {

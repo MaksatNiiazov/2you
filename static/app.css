@@ -93,6 +93,25 @@
 .pos-payment-dialog .payment-row-remove:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:560px){.pos-payment-dialog .payment-row{grid-template-columns:minmax(0,1fr) auto}.pos-payment-dialog .payment-row .payment-method-field{grid-column:1/-1}.pos-payment-dialog .payment-settlement-fields{grid-template-columns:minmax(0,1fr) minmax(95px,.85fr)}.pos-payment-dialog .payment-row-remove{grid-column:2;align-self:end}.pos-payment-dialog .payment-auto-field{grid-column:1}}
 
+/* Purchase search results are grouped by product and anchored to their input. */
+.purchase-search-field{position:relative;z-index:8}
+.purchase-search-field .lookup-results{top:calc(100% + 6px);left:0;right:auto;width:min(880px,100%);max-height:min(440px,50dvh);overflow-x:hidden;overflow-y:auto;padding:6px}
+.shipment-lookup-groups{display:grid;gap:8px}
+.shipment-lookup-group{overflow:hidden;border:1px solid var(--border);border-radius:9px;background:var(--surface)}
+.shipment-lookup-group-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px;background:var(--surface-alt)}
+.shipment-lookup-group-heading strong{min-width:0;overflow-wrap:anywhere;color:var(--text);font-size:12px}
+.shipment-lookup-group-heading>span{flex-shrink:0;color:var(--text-muted);font-size:10px;font-weight:650}
+.shipment-lookup-variants{display:grid}
+.lookup-results .shipment-lookup-option{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,240px) auto;align-items:center;gap:8px 12px;width:100%;padding:9px 11px;border:0;border-radius:0;background:var(--surface);text-align:left;color:var(--text)}
+.shipment-lookup-option+.shipment-lookup-option{border-top:1px solid var(--border)}
+.shipment-lookup-option:hover,.shipment-lookup-option:focus-visible{background:var(--accent-soft)}
+.shipment-lookup-option-spec{min-width:0;overflow-wrap:anywhere;font-size:12px;font-weight:650}
+.shipment-lookup-option-meta{display:flex;flex-wrap:wrap;gap:3px 10px;min-width:0;color:var(--text-muted);font-size:10px;line-height:1.4}
+.shipment-lookup-option-meta span{overflow-wrap:anywhere}
+.shipment-lookup-option-stock{color:var(--text-muted);font-size:10px;white-space:nowrap}
+.shipment-lookup-option-action{color:var(--primary);font-size:11px;font-weight:750;white-space:nowrap}
+@media(max-width:700px){.purchase-search-field .lookup-results{max-height:min(360px,45dvh)}.lookup-results .shipment-lookup-option{grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}.shipment-lookup-option-spec{grid-column:1;grid-row:1}.shipment-lookup-option-meta{grid-column:1;grid-row:2}.shipment-lookup-option-stock{grid-column:2;grid-row:1}.shipment-lookup-option-action{grid-column:2;grid-row:2}}
+
 /* POS discount settings stay out of the way until the cashier needs them. */
 .pos-payment-dialog .pos-discount-disclosure{padding:0;overflow:hidden}
 .pos-payment-dialog .pos-discount-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 16px;cursor:pointer;list-style:none}
