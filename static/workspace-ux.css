@@ -112,3 +112,5 @@
     .purchase-lines-card>.card-header>.card-actions{width:100%}
     .purchase-lines-card>.card-header>.card-actions>.btn{width:100%}
 }
+
+@media(max-width:850px){body.nav-open{overflow:hidden}}

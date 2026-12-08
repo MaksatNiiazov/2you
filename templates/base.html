@@ -17,9 +17,9 @@
             }
         })();
     </script>
-    <link rel="stylesheet" href="{% static 'app.css' %}?v=20261119-shipment-workspace-1" />
-    <link rel="stylesheet" href="{% static 'workspace-ux.css' %}?v=20261119-shipment-workspace-1" />
-    <script src="{% static 'app.js' %}" defer></script>
+    <link rel="stylesheet" href="{% static 'app.css' %}?v=20261208-ux-review-1" />
+    <link rel="stylesheet" href="{% static 'workspace-ux.css' %}?v=20261208-ux-review-1" />
+    <script src="{% static 'app.js' %}?v=20261208-ux-review-1" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main-content">Перейти к содержимому</a>
@@ -87,7 +87,16 @@
                     {% else %}
                         <a href="{% url 'core:home' %}">Главная</a>
                         <span>/</span>
-                        <span class="breadcrumb-current">Рабочее пространство</span>
+                        <span class="breadcrumb-current">
+                            {% if request.path|slice:':9' == '/settings' %}Администрирование
+                            {% elif request.resolver_match.app_name == 'pos' %}Продажи
+                            {% elif request.resolver_match.app_name == 'inventory' %}Инвентаризация
+                            {% elif request.resolver_match.app_name == 'purchasing' %}Поступления
+                            {% elif request.resolver_match.app_name == 'catalog' %}Каталог
+                            {% elif request.resolver_match.app_name == 'warehouse' %}Склад
+                            {% elif request.resolver_match.app_name == 'reports' %}Аналитика
+                            {% else %}Рабочее пространство{% endif %}
+                        </span>
                     {% endif %}
                 </div>
                 <h1 class="page-title">{% block page_title %}Панель управления{% endblock %}</h1>

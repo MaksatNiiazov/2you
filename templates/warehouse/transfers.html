@@ -35,7 +35,7 @@
         <div class="field">
             <label>Поиск (штрихкод или название)</label>
             <input type="text" name="barcode" autofocus autocomplete="off" data-lookup-url="{% url 'warehouse:lookup' store.id %}" id="transfer-barcode-input" />
-            <div class="help-text text-danger is-hidden" id="transfer-lookup-error"></div>
+            <div class="help-text text-danger is-hidden" id="transfer-lookup-error" role="alert"></div>
             <div class="lookup-results is-hidden" id="transfer-lookup-results"></div>
         </div>
         <div class="field">
@@ -162,6 +162,7 @@
             return;
         }
         let timer = null;
+        let lookupRequestId = 0;
         let lastResults = [];
         let selectedBarcode = null;
 
@@ -257,24 +258,39 @@
             if (!url) {
                 return;
             }
+            const requestId = ++lookupRequestId;
             fetch(`${url}?q=${encodeURIComponent(value)}`)
-                .then((response) => response.json())
+                .then((response) => {
+                    if (!response.ok) {
+                        throw new Error('Lookup request failed');
+                    }
+                    return response.json();
+                })
                 .then((data) => {
+                    if (requestId !== lookupRequestId || input.value.trim() !== value) {
+                        return;
+                    }
                     renderResults(data.results || [], value);
                 })
                 .catch(() => {
+                    if (requestId !== lookupRequestId || input.value.trim() !== value) {
+                        return;
+                    }
+                    lastResults = [];
                     resultsEl.classList.add('is-hidden');
+                    showError('Не удалось выполнить поиск. Проверьте соединение и попробуйте ещё раз.');
                 });
         }
 
         input.addEventListener('input', () => {
             const value = input.value.trim();
+            lookupRequestId += 1;
             selectedBarcode = null;
             clearError();
+            resultsEl.classList.add('is-hidden');
+            resultsEl.replaceChildren();
+            lastResults = [];
             if (!value) {
-                resultsEl.classList.add('is-hidden');
-                resultsEl.innerHTML = '';
-                lastResults = [];
                 return;
             }
             if (timer) {
