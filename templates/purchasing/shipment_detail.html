@@ -312,6 +312,9 @@
     let timer = null;
     let lookupRequestId = 0;
     let lastResults = [];
+    let lastResultsQuery = '';
+    let activeLookupValue = '';
+    let activeLookupPromise = null;
     let selectedBarcode = null;
     let selectedProductId = null;
     let priceTouched = false;
@@ -366,8 +369,9 @@
         clearError();
     }
 
-    function renderResults(results) {
+    function renderResults(results, query) {
         lastResults = results;
+        lastResultsQuery = query;
         if (!results.length) {
             resultsEl.innerHTML = '<div class="lookup-empty">Ничего не найдено.</div>';
             resultsEl.classList.remove('is-hidden');
@@ -394,36 +398,54 @@
 
     function fetchResults(value) {
         const url = input.dataset.lookupUrl;
-        if (!url) return;
+        if (!url) return Promise.resolve(null);
+        if (activeLookupPromise && activeLookupValue === value) return activeLookupPromise;
         const requestId = ++lookupRequestId;
-        fetch(`${url}?q=${encodeURIComponent(value)}`)
+        activeLookupValue = value;
+        const request = fetch(`${url}?q=${encodeURIComponent(value)}`)
             .then((response) => {
                 if (!response.ok) throw new Error('Lookup request failed');
                 return response.json();
             })
             .then((data) => {
-                if (requestId !== lookupRequestId || input.value.trim() !== value) return;
-                renderResults(data.results || []);
+                if (requestId !== lookupRequestId || input.value.trim() !== value) return null;
+                const results = data.results || [];
+                renderResults(results, value);
+                return results;
             })
             .catch(() => {
-                if (requestId !== lookupRequestId || input.value.trim() !== value) return;
+                if (requestId !== lookupRequestId || input.value.trim() !== value) return null;
                 lastResults = [];
-                resultsEl.classList.add('is-hidden');
+                lastResultsQuery = value;
+                resultsEl.innerHTML = '<div class="lookup-empty">Поиск временно недоступен.</div>';
+                resultsEl.classList.remove('is-hidden');
                 showError('Не удалось выполнить поиск. Проверьте соединение и попробуйте ещё раз.');
+                return null;
+            })
+            .finally(() => {
+                if (activeLookupPromise === request) {
+                    activeLookupPromise = null;
+                    activeLookupValue = '';
+                }
             });
+        activeLookupPromise = request;
+        return request;
     }
 
     input.addEventListener('input', () => {
         const value = input.value.trim();
         lookupRequestId += 1;
+        activeLookupPromise = null;
+        activeLookupValue = '';
         selectedBarcode = null;
         selectedProductId = null;
         updateVariantButtonsState();
         clearError();
-        resultsEl.classList.add('is-hidden');
-        resultsEl.replaceChildren();
         lastResults = [];
+        lastResultsQuery = '';
         if (!value) { clearSelectedItem(); resultsEl.classList.add('is-hidden'); resultsEl.innerHTML = ''; lastResults = []; return; }
+        resultsEl.innerHTML = '<div class="lookup-empty">Ищем товар…</div>';
+        resultsEl.classList.remove('is-hidden');
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => fetchResults(value), 200);
     });
@@ -437,15 +459,43 @@
     wireModal(productModal);
     document.addEventListener('keydown', (event) => { if (event.key !== 'Escape') return; closeModal(variantModal); closeModal(productModal); });
 
-    form.addEventListener('submit', (event) => {
+    form.addEventListener('submit', async (event) => {
         const value = input.value.trim();
         if (!value) { showError('Введите штрихкод или название.'); event.preventDefault(); return; }
         if (selectedBarcode && selectedBarcode === value) return;
+
+        if (lastResultsQuery !== value) {
+            event.preventDefault();
+            if (timer) clearTimeout(timer);
+            resultsEl.innerHTML = '<div class="lookup-empty">Ищем товар…</div>';
+            resultsEl.classList.remove('is-hidden');
+            const results = await fetchResults(value);
+            if (input.value.trim() !== value || !results) return;
+            const exact = results.find((row) => row.barcode === value || row.barcode_display === value);
+            if (exact || results.length === 1) {
+                selectVariant(exact || results[0], { prefillPrice: false });
+                form.requestSubmit();
+                return;
+            }
+            if (results.length > 1) {
+                showError('Выберите нужный вариант из списка ниже.');
+                resultsEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            } else {
+                showError('По этому запросу ничего не найдено. Проверьте название или штрихкод.');
+            }
+            return;
+        }
+
         const exact = lastResults.find((row) => row.barcode === value || row.barcode_display === value);
         if (exact) { selectVariant(exact, { prefillPrice: false }); return; }
         if (lastResults.length === 1) { selectVariant(lastResults[0], { prefillPrice: false }); return; }
-        showError('Выберите товар из списка.');
         event.preventDefault();
+        if (lastResults.length > 1) {
+            showError('Выберите нужный вариант из списка ниже.');
+            resultsEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        } else {
+            showError('По этому запросу ничего не найдено. Проверьте название или штрихкод.');
+        }
     });
 
     updateVariantButtonsState();
