@@ -102,7 +102,7 @@
 .shipment-lookup-group-heading strong{min-width:0;overflow-wrap:anywhere;color:var(--text);font-size:12px}
 .shipment-lookup-group-heading>span{flex-shrink:0;color:var(--text-muted);font-size:10px;font-weight:650}
 .shipment-lookup-variants{display:grid}
-.lookup-results .shipment-lookup-option{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,240px) auto;align-items:center;gap:8px 12px;width:100%;padding:9px 11px;border:0;border-radius:0;background:var(--surface);text-align:left;color:var(--text)}
+.lookup-results .shipment-lookup-option{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,240px) auto auto;align-items:center;gap:8px 12px;width:100%;padding:9px 11px;border:0;border-radius:0;background:var(--surface);text-align:left;color:var(--text)}
 .shipment-lookup-option+.shipment-lookup-option{border-top:1px solid var(--border)}
 .shipment-lookup-option:hover,.shipment-lookup-option:focus-visible{background:var(--accent-soft)}
 .shipment-lookup-option-spec{min-width:0;overflow-wrap:anywhere;font-size:12px;font-weight:650}
@@ -110,7 +110,7 @@
 .shipment-lookup-option-meta span{overflow-wrap:anywhere}
 .shipment-lookup-option-stock{color:var(--text-muted);font-size:10px;white-space:nowrap}
 .shipment-lookup-option-action{color:var(--primary);font-size:11px;font-weight:750;white-space:nowrap}
-@media(max-width:700px){.purchase-search-field .lookup-results{max-height:min(360px,45dvh)}.lookup-results .shipment-lookup-option{grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}.shipment-lookup-option-spec{grid-column:1;grid-row:1}.shipment-lookup-option-meta{grid-column:1;grid-row:2}.shipment-lookup-option-stock{grid-column:2;grid-row:1}.shipment-lookup-option-action{grid-column:2;grid-row:2}}
+@media(max-width:700px){.purchase-search-field .lookup-results{max-height:min(360px,45dvh)}.lookup-results .shipment-lookup-option{grid-template-columns:minmax(0,1fr) auto auto;gap:4px 8px}.shipment-lookup-option-spec{grid-column:1;grid-row:1}.shipment-lookup-option-meta{grid-column:1;grid-row:2}.shipment-lookup-option-stock{grid-column:2;grid-row:1/span 2}.shipment-lookup-option-action{grid-column:3;grid-row:1/span 2;align-self:center}}
 
 /* POS discount settings stay out of the way until the cashier needs them. */
 .pos-payment-dialog .pos-discount-disclosure{padding:0;overflow:hidden}
