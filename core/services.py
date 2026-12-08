@@ -22,10 +22,25 @@ def create_store(*, business, name, address="", timezone="", warehouse_name="Mai
         address=address,
         timezone=timezone,
     )
-    warehouse = Warehouse.objects.create(store=store, name=warehouse_name)
     log_action(actor, "store.create", store, after={"name": name})
-    log_action(actor, "warehouse.create", warehouse, after={"name": warehouse.name})
+    warehouse = create_warehouse(store=store, name=warehouse_name, actor=actor)
     return store, warehouse
+
+
+@transaction.atomic
+def create_warehouse(*, store, name="Main", actor=None):
+    store = Store.objects.select_for_update().select_related("business").get(pk=store.pk)
+    existing = Warehouse.objects.filter(store=store).first()
+    if existing:
+        return existing
+
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("Warehouse name is required.")
+
+    warehouse = Warehouse.objects.create(store=store, name=name)
+    log_action(actor, "warehouse.create", warehouse, after={"name": warehouse.name}, business=store.business)
+    return warehouse
 
 
 @transaction.atomic

@@ -79,7 +79,8 @@
         <thead>
             <tr>
                 <th>Товар</th>
-                <th>Цвет</th>
+                <th>Цвета</th>
+                <th>Принт</th>
                 <th>Размер</th>
                 <th>Кол-во</th>
                 <th>Сумма</th>
@@ -90,7 +91,8 @@
             {% for item in items %}
                 <tr>
                     <td>{{ item.variant.product.name }}</td>
-                    <td>{{ item.variant.color.name }}</td>
+                    <td>{{ item.variant.color_label }}</td>
+                    <td>{{ item.variant.print_label|default:"—" }}</td>
                     <td>{{ item.variant.size.name }}</td>
                     <td>{{ item.qty }}</td>
                     <td>{{ item.line_total }}</td>

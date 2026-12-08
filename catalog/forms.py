@@ -4,7 +4,7 @@ from django.forms import BaseFormSet, formset_factory
 from django.forms.widgets import FileInput
 
 from accounts.services import users_with_permission
-from catalog.models import Color, Size
+from catalog.models import Color, PrintPattern, Size
 from core.models import Store
 
 
@@ -64,7 +64,12 @@ class ProductEditForm(forms.Form):
 
 
 class VariantForm(forms.Form):
-    color = forms.ModelChoiceField(queryset=Color.objects.none())
+    colors = forms.ModelMultipleChoiceField(
+        queryset=Color.objects.none(),
+        required=False,
+        widget=forms.SelectMultiple(attrs={"size": 4}),
+    )
+    print_pattern = forms.ModelChoiceField(queryset=PrintPattern.objects.none(), required=False)
     size = forms.ModelChoiceField(queryset=Size.objects.none())
     sell_price = forms.DecimalField(max_digits=12, decimal_places=2, min_value=0)
     purchase_price = forms.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
@@ -72,7 +77,8 @@ class VariantForm(forms.Form):
     def __init__(self, *args, **kwargs):
         business = kwargs.pop("business")
         super().__init__(*args, **kwargs)
-        self.fields["color"].queryset = Color.objects.filter(business=business)
+        self.fields["colors"].queryset = Color.objects.filter(business=business, is_component=True).order_by("name")
+        self.fields["print_pattern"].queryset = PrintPattern.objects.filter(business=business).order_by("name")
         self.fields["size"].queryset = Size.objects.filter(business=business).order_by("sort_order", "name")
 
 
@@ -82,19 +88,36 @@ class VariantReceivingForm(VariantForm):
 
 class VariantEditForm(forms.Form):
     variant_id = forms.IntegerField(widget=forms.HiddenInput(), required=False)
-    color = forms.ModelChoiceField(queryset=Color.objects.none(), required=False)
+    colors = forms.ModelMultipleChoiceField(
+        queryset=Color.objects.none(),
+        required=False,
+        widget=forms.SelectMultiple(attrs={"size": 4}),
+    )
+    print_pattern = forms.ModelChoiceField(queryset=PrintPattern.objects.none(), required=False)
     size = forms.ModelChoiceField(queryset=Size.objects.none(), required=False)
     sell_price = forms.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
     purchase_price = forms.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False)
-    barcode = forms.CharField(max_length=64, required=False)
+    barcode = forms.CharField(
+        max_length=64,
+        required=False,
+        widget=forms.TextInput(attrs={
+            "readonly": "readonly",
+            "aria-readonly": "true",
+            "title": "Штрихкод назначается автоматически",
+            "class": "variant-barcode-input",
+        }),
+    )
     is_active = forms.BooleanField(required=False)
 
     def __init__(self, *args, **kwargs):
         business = kwargs.pop("business")
         can_edit_purchase = kwargs.pop("can_edit_purchase", False)
         super().__init__(*args, **kwargs)
-        self.fields["color"].queryset = Color.objects.filter(business=business)
+        self.fields["colors"].queryset = Color.objects.filter(business=business, is_component=True).order_by("name")
+        self.fields["print_pattern"].queryset = PrintPattern.objects.filter(business=business).order_by("name")
         self.fields["size"].queryset = Size.objects.filter(business=business).order_by("sort_order", "name")
+        self.fields["barcode"].disabled = True
+        self.fields["barcode"].widget.attrs["placeholder"] = "Назначится при сохранении"
         if not can_edit_purchase:
             self.fields.pop("purchase_price")
 
@@ -117,7 +140,7 @@ class ColorImageForm(forms.Form):
     def __init__(self, *args, **kwargs):
         business = kwargs.pop("business")
         super().__init__(*args, **kwargs)
-        self.fields["color"].queryset = Color.objects.filter(business=business)
+        self.fields["color"].queryset = Color.objects.filter(business=business, is_component=True).order_by("name")
 
 
 class BaseVariantFormSet(BaseFormSet):
@@ -129,16 +152,17 @@ class BaseVariantFormSet(BaseFormSet):
         for form in self.forms:
             if not form.cleaned_data or form.cleaned_data.get("DELETE"):
                 continue
-            color = form.cleaned_data.get("color")
+            colors = form.cleaned_data.get("colors")
+            print_pattern = form.cleaned_data.get("print_pattern")
             size = form.cleaned_data.get("size")
             sell_price = form.cleaned_data.get("sell_price")
-            if not color and not size and sell_price is None:
+            if not colors and not print_pattern and not size and sell_price is None:
                 continue
             filled += 1
-            if color and size:
-                key = (color.id, size.id)
+            if size:
+                key = (tuple(sorted(color.id for color in colors)), print_pattern.id if print_pattern else None, size.id)
                 if key in seen:
-                    raise forms.ValidationError("Дублирующиеся варианты недопустимы.")
+                    raise forms.ValidationError("Дублирующиеся варианты сочетания цветов, принта и размера недопустимы.")
                 seen.add(key)
         if filled == 0:
             raise forms.ValidationError("Добавьте хотя бы один вариант.")
@@ -154,21 +178,29 @@ class BaseVariantEditFormSet(BaseFormSet):
                 continue
             if form.cleaned_data.get("DELETE"):
                 continue
-            color = form.cleaned_data.get("color")
+            colors = form.cleaned_data.get("colors")
+            print_pattern = form.cleaned_data.get("print_pattern")
             size = form.cleaned_data.get("size")
             sell_price = form.cleaned_data.get("sell_price")
+            purchase_price = form.cleaned_data.get("purchase_price")
             barcode = (form.cleaned_data.get("barcode") or "").strip()
             variant_id = form.cleaned_data.get("variant_id")
-            has_payload = any([color, size, sell_price is not None, barcode, variant_id])
+            if not variant_id and not colors and not print_pattern and not size:
+                sell_unchanged = sell_price == form.initial.get("sell_price")
+                purchase_unchanged = purchase_price == form.initial.get("purchase_price")
+                if sell_unchanged and purchase_unchanged:
+                    continue
+                raise forms.ValidationError("Укажите цвет и размер для нового варианта.")
+            has_payload = any([colors, print_pattern, size, sell_price is not None, barcode, variant_id])
             if not has_payload:
                 continue
-            if not color or not size:
-                raise forms.ValidationError("Укажите цвет и размер для всех вариантов.")
+            if not size:
+                raise forms.ValidationError("Укажите размер для всех вариантов.")
             if sell_price is None:
                 raise forms.ValidationError("Укажите цену продажи для всех вариантов.")
-            key = (color.id, size.id)
+            key = (tuple(sorted(color.id for color in colors)), print_pattern.id if print_pattern else None, size.id)
             if key in seen:
-                raise forms.ValidationError("Дублирующиеся варианты недопустимы.")
+                raise forms.ValidationError("Дублирующиеся варианты сочетания цветов, принта и размера недопустимы.")
             seen.add(key)
 
 
@@ -195,7 +227,8 @@ def build_variant_edit_formset(*, data=None, prefix="variants", business, varian
         initial.append(
             {
                 "variant_id": variant.id,
-                "color": variant.color_id,
+                "colors": [color.id for color in variant.color_components if color.name != "Не указан"],
+                "print_pattern": variant.print_pattern_id,
                 "size": variant.size_id,
                 "sell_price": variant.sell_price,
                 "purchase_price": variant.purchase_price,
@@ -203,12 +236,20 @@ def build_variant_edit_formset(*, data=None, prefix="variants", business, varian
                 "is_active": variant.is_active,
             }
         )
-    return formset_class(
+    formset = formset_class(
         data=data,
         prefix=prefix,
         initial=initial,
         form_kwargs={"business": business, "can_edit_purchase": can_edit_purchase},
     )
+    if variants:
+        default_variant = next(iter(variants), None)
+        if default_variant and formset.forms:
+            defaults = {"sell_price": default_variant.sell_price}
+            if can_edit_purchase:
+                defaults["purchase_price"] = default_variant.purchase_price
+            formset.forms[-1].initial.update(defaults)
+    return formset
 
 
 def build_color_image_formset(*, data=None, files=None, prefix="colors", business):

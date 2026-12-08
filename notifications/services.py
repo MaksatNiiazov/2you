@@ -38,7 +38,8 @@ def _build_payload(receipt, items):
         "items": [
             {
                 "product": item.variant.product.name,
-                "color": item.variant.color.name,
+                "color": item.variant.color_label,
+                "print": item.variant.print_label,
                 "size": item.variant.size.name,
                 "qty": item.qty,
                 "unit_price": _serialize_money(item.unit_price),
@@ -59,8 +60,9 @@ def enqueue_sale_notifications(*, receipt_id):
         SaleItem.objects.select_related(
             "variant__product",
             "variant__color",
+            "variant__print_pattern",
             "variant__size",
-        ).filter(receipt=receipt)
+        ).prefetch_related("variant__additional_colors").filter(receipt=receipt)
     )
 
     if not items:

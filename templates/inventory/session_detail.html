@@ -63,7 +63,8 @@
         <thead>
             <tr>
                 <th>Товар</th>
-                <th>Цвет</th>
+                <th>Цвета</th>
+                <th>Принт</th>
                 <th>Размер</th>
                 <th>Ожид.</th>
                 <th>Факт</th>
@@ -74,14 +75,15 @@
             {% for item in items %}
                 <tr>
                     <td>{{ item.variant.product.name }}</td>
-                    <td>{{ item.variant.color.name }}</td>
+                    <td>{{ item.variant.color_label }}</td>
+                    <td>{{ item.variant.print_label|default:"—" }}</td>
                     <td>{{ item.variant.size.name }}</td>
                     <td>{{ item.expected_qty }}</td>
                     <td>{{ item.counted_qty }}</td>
                     <td>{{ item.difference_qty }}</td>
                 </tr>
             {% empty %}
-                <tr><td colspan="6">Позиции отсутствуют.</td></tr>
+                <tr><td colspan="7">Позиции отсутствуют.</td></tr>
             {% endfor %}
         </tbody>
     </table>

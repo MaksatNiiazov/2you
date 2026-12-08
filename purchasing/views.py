@@ -5,10 +5,11 @@ from django.db.models import DecimalField, ExpressionWrapper, F, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
 
 from accounts.services import can_assign_product_owner, require_permission, user_has_permission
 from catalog.forms import ProductCreateForm, build_color_image_formset, build_variant_formset
-from catalog.models import Color, Product, Size
+from catalog.models import Color, PrintPattern, Product, Size
 from catalog.services import (
     create_product_with_variants,
     create_variant,
@@ -138,7 +139,9 @@ def shipment_detail(request, store_id, shipment_id):
         raise PermissionDenied("Missing purchasing permissions")
 
     shipment = get_object_or_404(IncomingShipment, pk=shipment_id, store=store)
-    lines_qs = shipment.lines.select_related("variant", "variant__product", "variant__color", "variant__size").annotate(
+    lines_qs = shipment.lines.select_related(
+        "variant", "variant__product", "variant__color", "variant__print_pattern", "variant__size"
+    ).prefetch_related("variant__additional_colors").annotate(
         line_total=ExpressionWrapper(
             F("qty") * F("purchase_price"),
             output_field=DecimalField(max_digits=14, decimal_places=2),
@@ -184,6 +187,7 @@ def shipment_detail(request, store_id, shipment_id):
     color_formset = None
     products_for_variant = Product.objects.none()
     colors_for_variant = Color.objects.none()
+    prints_for_variant = PrintPattern.objects.none()
     sizes_for_variant = Size.objects.none()
     if can_create_product:
         product_form = ProductCreateForm(
@@ -203,7 +207,8 @@ def shipment_detail(request, store_id, shipment_id):
         )
     if can_add_variant:
         products_for_variant = Product.objects.filter(business=store.business, is_active=True).order_by("name")
-        colors_for_variant = Color.objects.filter(business=store.business).order_by("name")
+        colors_for_variant = Color.objects.filter(business=store.business, is_component=True).order_by("name")
+        prints_for_variant = PrintPattern.objects.filter(business=store.business).order_by("name")
         sizes_for_variant = Size.objects.filter(business=store.business).order_by("sort_order", "name")
 
     return render(
@@ -236,6 +241,7 @@ def shipment_detail(request, store_id, shipment_id):
             "can_add_variant": can_add_variant,
             "products_for_variant": products_for_variant,
             "colors_for_variant": colors_for_variant,
+            "prints_for_variant": prints_for_variant,
             "sizes_for_variant": sizes_for_variant,
         },
     )
@@ -261,14 +267,15 @@ def shipment_lookup(request, store_id, shipment_id):
     )
     results = []
     if query:
-        for variant in search_variants(store=store, query=query, limit=20):
+        for variant in search_variants(store=store, query=query, limit=20).filter(product__is_active=True):
             barcode_display = format_barcode_display(variant.barcode) or variant.barcode
             results.append(
                 {
                     "id": variant.id,
                     "product_id": variant.product_id,
                     "product": variant.product.name,
-                    "color": variant.color.name,
+                    "color": variant.color_label,
+                    "print": variant.print_label,
                     "size": variant.size.name,
                     "barcode": variant.barcode,
                     "barcode_display": barcode_display,
@@ -304,7 +311,9 @@ def shipment_create_product(request, store_id, shipment_id):
     if shipment.status == IncomingShipment.Status.CONFIRMED:
         messages.error(request, "Поступление уже подтверждено")
         return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
-    lines = shipment.lines.select_related("variant", "variant__product", "variant__color", "variant__size").annotate(
+    lines = shipment.lines.select_related(
+        "variant", "variant__product", "variant__color", "variant__print_pattern", "variant__size"
+    ).prefetch_related("variant__additional_colors").annotate(
         line_total=ExpressionWrapper(
             F("qty") * F("purchase_price"),
             output_field=DecimalField(max_digits=14, decimal_places=2),
@@ -373,7 +382,8 @@ def shipment_create_product(request, store_id, shipment_id):
                         and user_has_permission(request.user, store.business, "catalog.edit_products")
                     ),
                     "products_for_variant": Product.objects.filter(business=store.business, is_active=True).order_by("name"),
-                    "colors_for_variant": Color.objects.filter(business=store.business).order_by("name"),
+                    "colors_for_variant": Color.objects.filter(business=store.business, is_component=True).order_by("name"),
+                    "prints_for_variant": PrintPattern.objects.filter(business=store.business).order_by("name"),
                     "sizes_for_variant": Size.objects.filter(business=store.business).order_by("sort_order", "name"),
                 },
             )
@@ -394,7 +404,8 @@ def shipment_create_product(request, store_id, shipment_id):
                 continue
             variants_payload.append(
                 {
-                    "color": form.cleaned_data["color"],
+                    "colors": form.cleaned_data.get("colors"),
+                    "print_pattern": form.cleaned_data.get("print_pattern"),
                     "size": form.cleaned_data["size"],
                     "sell_price": form.cleaned_data["sell_price"],
                     "purchase_price": form.cleaned_data.get("purchase_price") if can_edit_purchase_price else None,
@@ -412,6 +423,7 @@ def shipment_create_product(request, store_id, shipment_id):
                 product_images=product_images if can_manage_images else [],
                 color_images=color_images if can_manage_images else [],
                 actor=request.user,
+                allow_purchase_price=can_edit_purchase_price,
             )
             for qty, variant in zip(qty_map, created_variants):
                 if qty:
@@ -455,7 +467,8 @@ def shipment_create_product(request, store_id, shipment_id):
                 and user_has_permission(request.user, store.business, "catalog.edit_products")
             ),
             "products_for_variant": Product.objects.filter(business=store.business, is_active=True).order_by("name"),
-            "colors_for_variant": Color.objects.filter(business=store.business).order_by("name"),
+            "colors_for_variant": Color.objects.filter(business=store.business, is_component=True).order_by("name"),
+            "prints_for_variant": PrintPattern.objects.filter(business=store.business).order_by("name"),
             "sizes_for_variant": Size.objects.filter(business=store.business).order_by("sort_order", "name"),
         },
     )
@@ -476,10 +489,10 @@ def shipment_create_variant(request, store_id, shipment_id):
         return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
 
     product_id = request.POST.get("product_id")
-    color_id = request.POST.get("color_id")
+    color_ids = request.POST.getlist("color_ids")
+    print_pattern_id = request.POST.get("print_pattern_id")
     size_id = request.POST.get("size_id")
     sell_price_raw = (request.POST.get("sell_price") or "").strip()
-    barcode = (request.POST.get("barcode") or "").strip()
     try:
         qty = int(request.POST.get("qty", "1"))
     except ValueError:
@@ -506,21 +519,26 @@ def shipment_create_variant(request, store_id, shipment_id):
             return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
 
     product = Product.objects.filter(business=store.business, pk=product_id, is_active=True).first()
-    color = Color.objects.filter(business=store.business, pk=color_id).first()
+    colors = list(Color.objects.filter(business=store.business, is_component=True, pk__in=color_ids).order_by("name"))
+    print_pattern = PrintPattern.objects.filter(business=store.business, pk=print_pattern_id).first() if print_pattern_id else None
     size = Size.objects.filter(business=store.business, pk=size_id).first()
-    if not product or not color or not size:
-        messages.error(request, "Выберите товар, цвет и размер")
+    if not product or (color_ids and len(colors) != len(set(color_ids))) or not size:
+        messages.error(request, "Выберите товар, доступные цвета и размер")
+        return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
+    if print_pattern_id and not print_pattern:
+        messages.error(request, "Выберите принт из этого магазина")
         return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
 
     try:
         variant = create_variant(
             store=store,
             product=product,
-            color=color,
+            colors=colors,
+            print_pattern=print_pattern,
             size=size,
             sell_price=sell_price,
             purchase_price=purchase_price if can_edit_purchase_price else None,
-            barcode=barcode or None,
+            barcode=None,
             actor=request.user,
         )
         upsert_shipment_line(
@@ -576,6 +594,9 @@ def add_line(request, store_id, shipment_id):
     if variant.store_id != store.id:
         messages.error(request, "Вариант не относится к магазину")
         return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
+    if not variant.is_active or not variant.product.is_active:
+        messages.error(request, "Товар неактивен и недоступен для поступления")
+        return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
 
     try:
         existed = shipment.lines.filter(variant=variant).exists()
@@ -605,7 +626,9 @@ def update_line(request, store_id, shipment_id, line_id):
 
     shipment = get_object_or_404(IncomingShipment, pk=shipment_id, store=store)
     line = get_object_or_404(
-        shipment.lines.select_related("variant", "variant__product", "variant__color", "variant__size"),
+        shipment.lines.select_related(
+            "variant", "variant__product", "variant__color", "variant__print_pattern", "variant__size"
+        ).prefetch_related("variant__additional_colors"),
         pk=line_id,
     )
     if shipment.status == IncomingShipment.Status.CONFIRMED:
@@ -665,6 +688,7 @@ def delete_line(request, store_id, shipment_id, line_id):
 
 
 @login_required
+@require_POST
 def confirm_view(request, store_id, shipment_id):
     store = _resolve_store(request, store_id)
     require_store_permission(request.user, store, "purchasing.shipment.confirm")

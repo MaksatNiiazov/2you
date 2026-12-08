@@ -75,6 +75,9 @@ class EmployeeProfile(TimeStampedModel):
     default_store = models.ForeignKey(Store, on_delete=models.PROTECT, null=True, blank=True, related_name="employees")
     stores = models.ManyToManyField(Store, related_name="employee_store_access", blank=True)
     telegram_chat_id = models.CharField(max_length=100, blank=True)
+    cashier_pin_hash = models.CharField(max_length=128, blank=True)
+    cashier_pin_failed_attempts = models.PositiveSmallIntegerField(default=0)
+    cashier_pin_locked_until = models.DateTimeField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:

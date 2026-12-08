@@ -23,7 +23,8 @@
             <tr>
                 <th>Магазин</th>
                 <th>Товар</th>
-                <th>Цвет</th>
+                <th>Цвета</th>
+                <th>Принт</th>
                 <th>Размер</th>
                 <th>Остаток</th>
                 <th>Цена</th>
@@ -38,9 +39,10 @@
                     <td>{{ row.3 }}</td>
                     <td>{{ row.4 }}</td>
                     <td>{{ row.5 }}</td>
+                    <td>{{ row.6 }}</td>
                 </tr>
             {% empty %}
-                <tr><td colspan="6">Нет данных</td></tr>
+                <tr><td colspan="7">Нет данных</td></tr>
             {% endfor %}
         </tbody>
     </table>

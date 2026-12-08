@@ -25,11 +25,20 @@
 </div>
 
 <div class="card">
+    {% if can_print_labels %}
+    <form method="post" action="{% url 'catalog:price_tags_bulk' selected_store.id %}" class="form" id="catalog-price-tags-form" target="_blank">
+        {% csrf_token %}
+        <input type="hidden" name="return_url" value="{{ request.get_full_path }}" />
+    {% endif %}
     <table class="table">
         <thead>
             <tr>
+                {% if can_print_labels %}
+                    <th><input type="checkbox" id="catalog-select-all" aria-label="Выбрать все товары с остатком" /></th>
+                {% endif %}
                 <th>Товар</th>
-                <th>Цвет</th>
+                <th>Цвета</th>
+                <th>Принт</th>
                 <th>Размер</th>
                 <th>Штрихкод</th>
                 <th>Цена</th>
@@ -41,12 +50,24 @@
         <tbody>
             {% for row in rows %}
                 <tr>
+                        {% if can_print_labels %}
+                            <td>
+                                {% if row.variant.on_hand_qty > 0 %}
+                                    <input type="checkbox" name="selected" value="{{ row.variant.barcode }}" aria-label="Выбрать {{ row.variant.product.name }}, {{ row.variant.color_label }}, {{ row.variant.print_label }}, {{ row.variant.size.name }}" />
+                                    <input type="hidden" name="qty_{{ row.variant.barcode }}" value="{{ row.variant.on_hand_qty }}" />
+                                {% endif %}
+                            </td>
+                        {% endif %}
                     <td>
                         <a class="link" href="{% url 'catalog:product_detail' selected_store.id row.variant.product.id %}">
                             {{ row.variant.product.name }}
                         </a>
+                        {% if not row.variant.product.is_active %}
+                            <span class="badge warning">В архиве</span>
+                        {% endif %}
                     </td>
-                    <td>{{ row.variant.color.name }}</td>
+                    <td>{{ row.variant.color_label }}</td>
+                    <td>{{ row.variant.print_label|default:"—" }}</td>
                     <td>{{ row.variant.size.name }}</td>
                     <td>{{ row.variant.barcode }}</td>
                     <td>{{ row.variant.sell_price }}</td>
@@ -67,10 +88,51 @@
                     </td>
                 </tr>
             {% empty %}
-                <tr><td colspan="8">Ничего не найдено.</td></tr>
+                    <tr><td colspan="{% if can_print_labels %}10{% else %}9{% endif %}">Ничего не найдено.</td></tr>
             {% endfor %}
         </tbody>
     </table>
+    {% if can_print_labels %}
+        <div class="help-text">Отметьте варианты с остатком в текущем магазине. Предпросмотр откроется в новой вкладке.</div>
+        <div class="help-text text-danger" id="catalog-price-tags-error" role="alert" aria-live="polite" tabindex="-1" hidden>
+            Отметьте хотя бы один вариант с остатком.
+        </div>
+        <div class="card-actions mt-12">
+            <button class="btn" type="submit">Открыть предпросмотр ценников</button>
+        </div>
+    </form>
+    {% endif %}
     {% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}
 </div>
+
+{% if can_print_labels %}
+<script>
+    (function () {
+        const form = document.getElementById("catalog-price-tags-form");
+        const selectAll = document.getElementById("catalog-select-all");
+        const error = document.getElementById("catalog-price-tags-error");
+        const selections = () => Array.from(form.querySelectorAll('input[name="selected"]'));
+
+        selectAll.addEventListener("change", () => {
+            selections().forEach((checkbox) => {
+                checkbox.checked = selectAll.checked;
+            });
+        });
+        form.addEventListener("submit", (event) => {
+            if (!selections().some((checkbox) => checkbox.checked)) {
+                event.preventDefault();
+                error.hidden = false;
+                error.focus();
+                return;
+            }
+            error.hidden = true;
+        });
+        form.addEventListener("change", () => {
+            if (selections().some((checkbox) => checkbox.checked)) {
+                error.hidden = true;
+            }
+        });
+    })();
+</script>
+{% endif %}
 {% endblock %}

@@ -1,7 +1,8 @@
 from django.test import TestCase
+from django.urls import reverse
 
 from audit.models import StockMovement
-from catalog.models import PriceHistory
+from catalog.models import Color, PriceHistory, ProductVariant
 from core.exceptions import AlreadyProcessedError, BusinessMismatchError, ConflictError, PermissionDenied
 from core.models import Business
 from purchasing.models import IncomingShipment, IncomingShipmentLine, Supplier
@@ -85,3 +86,73 @@ class PurchasingServiceTests(StockFixture, TestCase):
             confirm_shipment(shipment=shipment, actor=user)
         with self.assertRaises(PermissionDenied):
             create_shipment(store=self.destination, warehouse=self.destination_warehouse, created_by=user)
+
+
+class PurchasingConfirmationViewTests(StockFixture, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.shipment = create_shipment(store=self.store, warehouse=self.warehouse, created_by=self.actor)
+        upsert_shipment_line(
+            shipment=self.shipment,
+            variant=self.variant,
+            qty=2,
+            purchase_price="4.00",
+            actor=self.actor,
+        )
+        self.client.force_login(self.actor)
+        session = self.client.session
+        session["active_store_id"] = self.store.pk
+        session.save()
+        self.confirm_url = reverse("purchasing:confirm", args=[self.store.pk, self.shipment.pk])
+
+    def test_shipment_detail_renders_clear_steps_and_sidebar_navigation(self):
+        empty_shipment = create_shipment(store=self.store, warehouse=self.warehouse, created_by=self.actor)
+        response = self.client.get(reverse("purchasing:detail", args=[self.store.pk, empty_shipment.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Найдите товар и укажите количество")
+        self.assertContains(response, "Товары в поступлении")
+        self.assertRegex(
+            response.content.decode(),
+            r'class="btn btn-success purchase-confirm-button"[^>]*disabled',
+        )
+        self.assertContains(response, "Товары и склад")
+        self.assertContains(response, "Поступления")
+        self.assertContains(response, "Штрихкод будет назначен автоматически.")
+
+    def test_adding_variant_ignores_submitted_barcode_and_generates_one(self):
+        color = Color.objects.create(business=self.business, name="New color")
+        response = self.client.post(
+            reverse("purchasing:create_variant", args=[self.store.pk, self.shipment.pk]),
+            {
+                "product_id": self.product.pk,
+                "color_id": color.pk,
+                "size_id": self.size.pk,
+                "sell_price": "25.00",
+                "qty": "1",
+                "barcode": "999999999999",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        created = ProductVariant.objects.get(product=self.product, color=color, size=self.size)
+        self.assertNotEqual(created.barcode, "999999999999")
+        self.assertTrue(created.barcode.isdigit())
+        self.assertTrue(self.shipment.lines.filter(variant=created, qty=1).exists())
+
+    def test_get_does_not_confirm_or_change_stock(self):
+        response = self.client.get(self.confirm_url)
+
+        self.assertEqual(response.status_code, 405)
+        self.assertEqual(self.quantities()[0], 5)
+        self.assertEqual(StockMovement.objects.count(), 0)
+
+    def test_post_confirms_shipment_and_adds_stock_once(self):
+        response = self.client.post(self.confirm_url)
+
+        self.assertRedirects(
+            response,
+            reverse("purchasing:detail", args=[self.store.pk, self.shipment.pk]),
+        )
+        self.assertEqual(self.quantities()[0], 7)
+        self.assertEqual(StockMovement.objects.filter(reason="purchase").count(), 1)

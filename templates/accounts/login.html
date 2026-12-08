@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Вход — 2YOU Retail</title>
+    <title>Вход по PIN — 2YOU Retail</title>
     <link rel="stylesheet" href="{% static 'app.css' %}" />
     <script src="{% static 'app.js' %}" defer></script>
     <script>
@@ -26,34 +26,80 @@
     <main class="auth-panel">
     <div class="card auth-card">
         <div class="auth-brand">ВАШЕ РАБОЧЕЕ ПРОСТРАНСТВО</div>
-        <h1 class="auth-title">С возвращением</h1>
-        <p class="help-text">Войдите в аккаунт, чтобы начать работу.</p>
-        {% if form.non_field_errors %}
-            <div class="messages">
-                {% for error in form.non_field_errors %}
-                    <div class="message error" role="alert">{{ error }}</div>
-                {% endfor %}
-            </div>
-        {% endif %}
-        <form method="post" class="form">
+        <h1 class="auth-title">Вход в магазин</h1>
+        <p class="help-text">Выберите своё имя и введите личный PIN.</p>
+        <form method="post" class="form" id="pin-login-form">
             {% csrf_token %}
+            <input type="hidden" name="login_method" value="pin" />
             <input type="hidden" name="next" value="{{ next }}" />
-            <div class="field">
-                <label for="{{ form.username.id_for_label }}">Логин</label>
-                {{ form.username }}
-                {% for error in form.username.errors %}
-                    <div class="message error">{{ error }}</div>
-                {% endfor %}
-            </div>
-            <div class="field">
-                <label for="{{ form.password.id_for_label }}">Пароль</label>
-                {{ form.password }}
-                {% for error in form.password.errors %}
-                    <div class="message error">{{ error }}</div>
-                {% endfor %}
-            </div>
-            <button class="btn" type="submit">Войти в систему <span aria-hidden="true">→</span></button>
+            {% if login_store_options|length == 1 %}
+                <input type="hidden" name="store_id" value="{{ login_store_options.0.store.id }}" />
+            {% elif login_store_options %}
+                <div class="field">
+                    <label for="login-store">Магазин</label>
+                    <select id="login-store" name="store_id" required onchange="this.form.submit()">
+                        <option value="" disabled {% if not selected_store %}selected{% endif %}>Выберите магазин</option>
+                        {% for option in login_store_options %}
+                            <option value="{{ option.store.id }}" {% if selected_store_id == option.store.id|stringformat:"s" %}selected{% endif %}>
+                                {{ option.store.name }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+            {% endif %}
+            {% if selected_store %}
+                <div class="field">
+                    <label for="login-profile">Имя сотрудника</label>
+                    <select id="login-profile" name="profile_id" required>
+                        <option value="" disabled {% if not selected_profile_id %}selected{% endif %}>Выберите себя</option>
+                        {% for cashier in cashiers %}
+                            <option value="{{ cashier.id }}" {% if selected_profile_id == cashier.id|stringformat:"s" %}selected{% endif %}>
+                                {% if cashier.user.get_full_name %}{{ cashier.user.get_full_name }}{% else %}{{ cashier.user.username }}{% endif %}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="cashier-pin">Личный PIN</label>
+                    <input id="cashier-pin" type="password" name="cashier_pin" inputmode="numeric" autocomplete="off" minlength="4" maxlength="8" pattern="[0-9]{4,8}" required />
+                </div>
+                {% if pin_error %}<div class="message error" role="alert">{{ pin_error }}</div>{% endif %}
+                <button class="btn" type="submit">Войти по PIN <span aria-hidden="true">→</span></button>
+            {% elif not login_store_options %}
+                <div class="help-text">Вход по PIN пока не настроен. Войдите по логину и паролю или попросите администратора настроить PIN кассира.</div>
+            {% endif %}
         </form>
+        <details class="auth-password-login" {% if form.errors %}open{% endif %}>
+            <summary>Войти по логину и паролю</summary>
+            <p class="help-text">Этот способ можно использовать для административного доступа.</p>
+            {% if form.non_field_errors %}
+                <div class="messages">
+                    {% for error in form.non_field_errors %}
+                        <div class="message error" role="alert">{{ error }}</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+            <form method="post" class="form">
+                {% csrf_token %}
+                <input type="hidden" name="login_method" value="password" />
+                <input type="hidden" name="next" value="{{ next }}" />
+                <div class="field">
+                    <label for="{{ form.username.id_for_label }}">Логин</label>
+                    {{ form.username }}
+                    {% for error in form.username.errors %}
+                        <div class="message error">{{ error }}</div>
+                    {% endfor %}
+                </div>
+                <div class="field">
+                    <label for="{{ form.password.id_for_label }}">Пароль</label>
+                    {{ form.password }}
+                    {% for error in form.password.errors %}
+                        <div class="message error">{{ error }}</div>
+                    {% endfor %}
+                </div>
+                <button class="btn btn-secondary" type="submit">Войти по паролю</button>
+            </form>
+        </details>
     </div>
     <p class="auth-note">Нет доступа? Обратитесь к администратору магазина.</p>
     </main>

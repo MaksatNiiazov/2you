@@ -76,10 +76,15 @@
         {{ variant_formset.management_form }}
         <div id="variants-container">
             {% for form in variant_formset.forms %}
-                <div class="grid {% if can_edit_purchase %}five{% else %}four{% endif %} variant-row">
+                <div class="grid {% if can_edit_purchase %}six{% else %}five{% endif %} variant-row">
                     <div class="field">
-                        <label>Цвет</label>
-                        {{ form.color }}
+                        <label>Цвета (можно несколько)</label>
+                        {{ form.colors }}
+                    <span class="help-text">Выберите несколько цветов через Ctrl (Windows) или ⌘ (Mac).</span>
+                    </div>
+                    <div class="field">
+                        <label>Принт</label>
+                        {{ form.print_pattern }}
                     </div>
                     <div class="field">
                         <label>Размер</label>
@@ -104,10 +109,15 @@
         </div>
         <button class="btn btn-secondary" type="button" onclick="addFormRow('variants', 'variants-container', 'variants-empty')">Добавить вариант</button>
         <template id="variants-empty">
-            <div class="grid {% if can_edit_purchase %}five{% else %}four{% endif %} variant-row">
+            <div class="grid {% if can_edit_purchase %}six{% else %}five{% endif %} variant-row">
                 <div class="field">
-                    <label>Цвет</label>
-                    {{ variant_formset.empty_form.color }}
+                    <label>Цвета (можно несколько)</label>
+                    {{ variant_formset.empty_form.colors }}
+                    <span class="help-text">Выберите несколько цветов через Ctrl (Windows) или ⌘ (Mac).</span>
+                </div>
+                <div class="field">
+                    <label>Принт</label>
+                    {{ variant_formset.empty_form.print_pattern }}
                 </div>
                 <div class="field">
                     <label>Размер</label>

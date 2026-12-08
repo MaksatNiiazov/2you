@@ -92,7 +92,7 @@
                             {% for row in dashboard_low_stock_items %}
                                 <tr class="border-b border-base-100 dark:border-base-900">
                                     <td class="py-2 pr-2">{{ row.product.name }}</td>
-                                    <td class="py-2 pr-2">{{ row.color.name }} / {{ row.size.name }}</td>
+                                    <td class="py-2 pr-2">{{ row.color_label }}{% if row.print_label %} · Принт: {{ row.print_label }}{% endif %} / {{ row.size.name }}</td>
                                     <td class="py-2 pr-2">{{ row.store.name }}</td>
                                     <td class="py-2 text-right">
                                         {% if row.on_hand_qty <= 0 %}

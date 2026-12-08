@@ -1,0 +1,39 @@
+{% load l10n %}
+<div
+    class="price-tag-label"
+    {% if editor_preview %}id="label-preview" data-barcode="{% if label %}{{ label.variant.barcode }}{% endif %}" data-preview-url="{{ preview_data_url }}" data-barcode-width-percent="{{ settings.barcode_width_percent|unlocalize }}"{% endif %}
+>
+    {% if settings.show_store_name or editor_preview %}
+        <div class="price-tag-label__store" data-preview="store" {% if editor_preview and not settings.show_store_name %}hidden{% endif %}>{{ store.name }}</div>
+    {% endif %}
+    {% if settings.show_product_name or editor_preview %}
+        <div class="price-tag-label__name" data-preview="name" {% if editor_preview and not settings.show_product_name %}hidden{% endif %}>
+            {% if label %}{{ label.variant.product.name }}{% else %}Товар{% endif %}
+        </div>
+    {% endif %}
+    {% if settings.show_variant or editor_preview %}
+        <div class="price-tag-label__variant" data-preview="variant" {% if editor_preview and not settings.show_variant %}hidden{% endif %}>
+            {% if label %}{{ label.variant.color_label }}{% if label.variant.print_label %} / Принт: {{ label.variant.print_label }}{% endif %} / {{ label.variant.size.name }}{% else %}Цвет / Принт / Размер{% endif %}
+        </div>
+    {% endif %}
+    {% if settings.show_barcode_image or editor_preview %}
+        <div class="price-tag-label__barcode" data-preview="barcode" {% if editor_preview and not settings.show_barcode_image %}hidden{% endif %}>
+            {% if label and label.barcode_image %}
+                <img class="price-tag-label__barcode-image" src="{{ label.barcode_image }}" alt="Штрихкод" />
+            {% endif %}
+        </div>
+    {% endif %}
+    {% if settings.show_barcode_text or editor_preview %}
+        <div class="price-tag-label__barcode-text" data-preview="code" {% if editor_preview and not settings.show_barcode_text %}hidden{% endif %}>
+            {% if label %}{{ label.barcode_display }}{% else %}000000000000{% endif %}
+        </div>
+    {% endif %}
+    {% if settings.show_price or editor_preview %}
+        <div class="price-tag-label__price-line" data-preview="price" {% if editor_preview and not settings.show_price %}hidden{% endif %}>
+            <span class="price-tag-label__price">{% if label %}{{ label.variant.sell_price }}{% else %}0{% endif %}</span>
+            <span class="price-tag-label__currency" data-preview="currency" {% if editor_preview and not settings.show_currency %}hidden{% endif %}>
+                {{ currency_label }}
+            </span>
+        </div>
+    {% endif %}
+</div>

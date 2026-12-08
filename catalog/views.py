@@ -1,6 +1,5 @@
 ﻿import base64
 from io import BytesIO
-import math
 
 from barcode import Code128, EAN13
 from barcode.errors import BarcodeError
@@ -9,6 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_GET, require_POST
 
 from accounts.services import (
     apply_product_ownership_scope,
@@ -28,6 +28,7 @@ from catalog.services import (
     create_price_tag_template,
     delete_price_tag_template,
     create_product_with_variants,
+    delete_product,
     format_barcode_display,
     get_store_price_tag_state,
     get_variant_by_barcode,
@@ -55,8 +56,6 @@ LABEL_PRESETS = {
 DEFAULT_LABEL_PRESET = "40x30"
 DEFAULT_LABEL_SOURCE = "warehouse"
 DEFAULT_BARCODE_WIDTH_PERCENT = 100
-PAGE_WIDTH_MM = 210
-PAGE_HEIGHT_MM = 297
 PRICE_TAG_STATE_CACHE_KEY = "_price_tag_state_cache"
 
 
@@ -184,7 +183,9 @@ def _set_cached_selected_template(request, store, template_id):
 
 def _get_tags(request, store):
     state = _load_store_price_tag_state(request, store)
-    return state["tags"]
+    # Do not let a caller mutate the request cache before _save_store_price_tag_state
+    # compares the old and new values; otherwise the service sees no change to save.
+    return state["tags"].copy()
 
 
 def _set_tags(request, store, tags):
@@ -368,31 +369,6 @@ def _set_label_settings(request, store, settings):
     _save_store_price_tag_state(request, store, settings=settings)
 
 
-def _compute_label_layout(settings):
-    available_width = PAGE_WIDTH_MM - (settings["margin_mm"] * 2)
-    available_height = PAGE_HEIGHT_MM - (settings["margin_mm"] * 2)
-    label_width = settings["width_mm"]
-    label_height = settings["height_mm"]
-    gap = settings["gap_mm"]
-
-    if available_width <= 0 or available_height <= 0:
-        return {"columns": 0, "rows": 0, "per_page": 0, "css_columns": 1}
-
-    columns = math.floor((available_width + gap) / (label_width + gap)) if label_width > 0 else 0
-    rows = math.floor((available_height + gap) / (label_height + gap)) if label_height > 0 else 0
-    if columns < 0:
-        columns = 0
-    if rows < 0:
-        rows = 0
-    per_page = columns * rows if columns > 0 and rows > 0 else 0
-    return {
-        "columns": columns,
-        "rows": rows,
-        "per_page": per_page,
-        "css_columns": columns if columns > 0 else 1,
-    }
-
-
 def _compute_label_typography(settings):
     height = settings["height_mm"]
     if height <= 22:
@@ -423,8 +399,10 @@ def _resolve_currency_label(store):
 
 
 def _resolve_variant_image(variant):
-    color_set = variant.product.color_image_sets.filter(color=variant.color).first()
-    if color_set:
+    color_sets = variant.product.color_image_sets.filter(
+        color_id__in=[color.pk for color in variant.color_components]
+    ).order_by("sort_order", "id").prefetch_related("images")
+    for color_set in color_sets:
         image = color_set.images.first()
         if image and image.image:
             return image.image.url
@@ -513,6 +491,8 @@ def _build_price_tag_items(variants, include_barcode_text=False, label_settings=
     label_width = label_settings["width_mm"] if label_settings else None
     label_height = label_settings["height_mm"] if label_settings else None
     barcode_height = label_settings.get("barcode_height_mm") if label_settings else None
+    if label_settings and not barcode_height:
+        barcode_height = _compute_label_typography(label_settings)["barcode_height_mm"]
     barcode_width = label_settings.get("barcode_width_mm") if label_settings else None
     for variant in variants:
         barcode_image, barcode_display = _barcode_data_uri(
@@ -542,7 +522,8 @@ def _resolve_tag_items(store, tags, limit_map=None):
     barcodes = list(tags.keys())
     variants = (
         ProductVariant.objects.filter(store=store, barcode__in=barcodes)
-        .select_related("product", "color", "size")
+        .select_related("product", "color", "print_pattern", "size")
+        .prefetch_related("additional_colors")
     )
     variant_map = {variant.barcode: variant for variant in variants}
     items = []
@@ -645,7 +626,8 @@ def catalog_list(request):
             business=selected_store.business,
             product_field="product",
         )
-        .select_related("product", "color", "size")
+        .select_related("product", "color", "print_pattern", "size")
+        .prefetch_related("additional_colors")
         .order_by("product__name", "color__name", "size__sort_order", "size__name")
     )
 
@@ -659,8 +641,11 @@ def catalog_list(request):
 
     rows = []
     for variant in variants:
-        color_set = color_map.get((variant.product_id, variant.color_id))
-        has_color_image = bool(color_set and color_set.images.all())
+        has_color_image = any(
+            color_map.get((variant.product_id, color.pk))
+            and color_map[(variant.product_id, color.pk)].images.all()
+            for color in variant.color_components
+        )
         has_product_image = bool(variant.product.images.all())
 
         if has_color_image:
@@ -686,6 +671,11 @@ def catalog_list(request):
         "catalog/list.html",
         {
             "selected_store": selected_store,
+            "can_print_labels": user_has_store_permission(
+                request.user,
+                selected_store,
+                "catalog.price.manage",
+            ),
             "query": query,
             "rows": rows,
             "page_obj": page_obj,
@@ -731,7 +721,12 @@ def product_create(request):
     )
 
     can_manage_images = user_has_store_permission(request.user, selected_store, "catalog.image.manage")
-    can_edit_purchase = user_has_store_permission(request.user, selected_store, "catalog.purchase_price.edit")
+    is_business_admin = user_has_store_permission(request.user, selected_store, "admin.access")
+    can_edit_purchase = is_business_admin and user_has_store_permission(
+        request.user,
+        selected_store,
+        "catalog.purchase_price.edit",
+    )
     can_set_owner = can_assign_product_owner(request.user, selected_store.business)
     can_view_owner = can_set_owner or user_has_store_permission(request.user, selected_store, "catalog.view_owner")
 
@@ -773,7 +768,8 @@ def product_create(request):
                 continue
             variants_payload.append(
                 {
-                    "color": form.cleaned_data["color"],
+                    "colors": form.cleaned_data.get("colors"),
+                    "print_pattern": form.cleaned_data.get("print_pattern"),
                     "size": form.cleaned_data["size"],
                     "sell_price": form.cleaned_data["sell_price"],
                     "purchase_price": form.cleaned_data.get("purchase_price") if can_edit_purchase else None,
@@ -790,6 +786,7 @@ def product_create(request):
                 product_images=product_images if can_manage_images else [],
                 color_images=color_images if can_manage_images else [],
                 actor=request.user,
+                allow_purchase_price=can_edit_purchase,
             )
             messages.success(request, "Товар и варианты созданы")
             return redirect("catalog:home")
@@ -831,7 +828,8 @@ def product_detail(request, store_id, product_id):
     )
     variants_qs = (
         ProductVariant.objects.filter(store=store, product=product)
-        .select_related("color", "size")
+        .select_related("color", "print_pattern", "size")
+        .prefetch_related("additional_colors")
         .order_by("color__name", "size__sort_order", "size__name")
     )
     page_obj, page_size, page_sizes, query_params = paginate_queryset(request, variants_qs)
@@ -857,8 +855,11 @@ def product_detail(request, store_id, product_id):
             "can_manage_variant": can_manage_variant,
             "can_view_owner": user_has_store_permission(request.user, store, "catalog.view_owner")
             or user_has_store_permission(request.user, store, "catalog.assign_owner"),
-            "can_view_purchase": user_has_store_permission(request.user, store, "catalog.purchase_price.view")
-            or user_has_store_permission(request.user, store, "catalog.purchase_price.edit"),
+            "can_view_purchase": user_has_store_permission(request.user, store, "admin.access")
+            and (
+                user_has_store_permission(request.user, store, "catalog.purchase_price.view")
+                or user_has_store_permission(request.user, store, "catalog.purchase_price.edit")
+            ),
             "page_obj": page_obj,
             "page_size": page_size,
             "page_sizes": page_sizes,
@@ -866,6 +867,36 @@ def product_detail(request, store_id, product_id):
             "query_params": query_params,
         },
     )
+
+
+@login_required
+@require_POST
+def product_delete(request, store_id, product_id):
+    store = _resolve_store(request, store_id)
+    if not user_has_permission(request.user, store.business, "catalog.edit_products"):
+        return render(request, "catalog/denied.html")
+
+    product = get_object_or_404(
+        apply_product_ownership_scope(
+            Product.objects.filter(business=store.business),
+            user=request.user,
+            business=store.business,
+            product_field="",
+        ),
+        pk=product_id,
+    )
+    try:
+        result = delete_product(product=product, actor=request.user)
+    except ConflictError as exc:
+        messages.error(request, str(exc))
+    else:
+        if result["status"] == "deleted":
+            messages.success(request, "Товар и его варианты удалены.")
+        elif result["already_archived"]:
+            messages.info(request, "Товар уже в архиве; остатки и история сохранены.")
+        else:
+            messages.success(request, "Товар перемещён в архив: остатки и история операций сохранены.")
+    return redirect("catalog:list")
 
 
 @login_required
@@ -887,7 +918,8 @@ def product_edit(request, store_id, product_id):
     )
     variants = (
         ProductVariant.objects.filter(store=store, product=product)
-        .select_related("color", "size")
+        .select_related("color", "print_pattern", "size")
+        .prefetch_related("additional_colors")
         .order_by("color__name", "size__sort_order", "size__name")
     )
     variant_map = {variant.id: variant for variant in variants}
@@ -897,11 +929,15 @@ def product_edit(request, store_id, product_id):
     )
 
     can_manage_images = user_has_any_business_permission(request.user, ["catalog.image.manage"])
-    can_edit_purchase = user_has_store_permission(request.user, store, "catalog.purchase_price.edit")
-    can_view_purchase = can_edit_purchase or user_has_store_permission(
+    is_business_admin = user_has_store_permission(request.user, store, "admin.access")
+    can_edit_purchase = is_business_admin and user_has_store_permission(
         request.user,
         store,
-        "catalog.purchase_price.view",
+        "catalog.purchase_price.edit",
+    )
+    can_view_purchase = is_business_admin and (
+        user_has_store_permission(request.user, store, "catalog.purchase_price.view")
+        or can_edit_purchase
     )
     can_set_owner = can_assign_product_owner(request.user, store.business)
     can_view_owner = can_set_owner or user_has_store_permission(request.user, store, "catalog.view_owner")
@@ -964,12 +1000,13 @@ def product_edit(request, store_id, product_id):
                                 variant_deletes.append(variant)
                         continue
 
-                    color = form.cleaned_data.get("color")
+                    selected_colors = form.cleaned_data.get("colors")
+                    print_pattern = form.cleaned_data.get("print_pattern")
                     size = form.cleaned_data.get("size")
                     sell_price = form.cleaned_data.get("sell_price")
                     barcode = (form.cleaned_data.get("barcode") or "").strip()
                     variant_id = form.cleaned_data.get("variant_id")
-                    has_payload = any([color, size, sell_price is not None, barcode, variant_id])
+                    has_payload = any([selected_colors, print_pattern, size, sell_price is not None, barcode, variant_id])
                     if not has_payload:
                         continue
 
@@ -978,7 +1015,8 @@ def product_edit(request, store_id, product_id):
                         variant_updates.append(
                             {
                                 "variant": variant,
-                                "color": color,
+                                "colors": selected_colors,
+                                "print_pattern": print_pattern,
                                 "size": size,
                                 "sell_price": sell_price,
                                 "purchase_price": form.cleaned_data.get("purchase_price") if can_edit_purchase else None,
@@ -989,11 +1027,12 @@ def product_edit(request, store_id, product_id):
                     else:
                         variant_creates.append(
                             {
-                                "color": color,
+                                "colors": selected_colors,
+                                "print_pattern": print_pattern,
                                 "size": size,
                                 "sell_price": sell_price,
                                 "purchase_price": form.cleaned_data.get("purchase_price") if can_edit_purchase else None,
-                                "barcode": barcode or None,
+                                "barcode": None,
                             }
                         )
 
@@ -1209,6 +1248,7 @@ def price_tags(request, store_id):
                     if stock_qty <= 0:
                         messages.error(request, "Нет остатка для печати ценников.")
                     else:
+                        already_listed = variant.barcode in tags
                         if settings["source"] == "warehouse":
                             desired_qty = tags.get(variant.barcode, stock_qty)
                         else:
@@ -1221,9 +1261,28 @@ def price_tags(request, store_id):
                         else:
                             final_qty = min(desired_qty, stock_qty)
                             if final_qty < desired_qty:
-                                messages.error(request, "Количество ограничено текущим остатком.")
+                                messages.warning(
+                                    request,
+                                    f"Количество этикеток ограничено остатком: {final_qty} шт.",
+                                )
                             tags[variant.barcode] = final_qty
                             _set_tags(request, store, tags)
+                            if final_qty >= desired_qty:
+                                if already_listed and settings["source"] == "warehouse":
+                                    messages.success(
+                                        request,
+                                        f"Товар уже в списке. Количество по остатку: {final_qty} шт.",
+                                    )
+                                elif already_listed:
+                                    messages.success(
+                                        request,
+                                        f"Количество этикеток обновлено: {final_qty} шт.",
+                                    )
+                                else:
+                                    messages.success(
+                                        request,
+                                        f"Добавлено в список ценников: {variant.product.name} — {final_qty} шт.",
+                                    )
         elif action == "update":
             if tags:
                 barcodes = list(tags.keys())
@@ -1279,6 +1338,17 @@ def price_tags(request, store_id):
     page_numbers = build_page_window(page_obj)
     typography = _compute_label_typography(settings)
     preview_barcode_height = settings.get("barcode_height_mm") or typography["barcode_height_mm"]
+    typography_defaults = _compute_label_typography(
+        {
+            **settings,
+            "font_name_pt": 0,
+            "font_variant_pt": 0,
+            "font_price_pt": 0,
+            "font_store_pt": 0,
+            "font_currency_pt": 0,
+            "font_barcode_pt": 0,
+        }
+    )["sizes"]
     preview_item = None
     if items:
         preview_variant = items[0]["variant"]
@@ -1308,6 +1378,8 @@ def price_tags(request, store_id):
             "currency_label": _resolve_currency_label(store),
             "preview_item": preview_item,
             "preview_barcode_height": preview_barcode_height,
+            "typography": typography,
+            "typography_defaults": typography_defaults,
         },
     )
 
@@ -1335,18 +1407,6 @@ def price_tags_print(request, store_id):
             continue
         labels.extend([entry] * item["qty"])
 
-    layout = _compute_label_layout(settings)
-    per_page = layout["per_page"]
-    pages = []
-    if per_page > 0:
-        for index in range(0, len(labels), per_page):
-            pages.append(
-                {
-                    "number": len(pages) + 1,
-                    "labels": labels[index : index + per_page],
-                }
-            )
-
     currency_label = _resolve_currency_label(store)
     total_labels = len(labels)
     typography = _compute_label_typography(settings)
@@ -1357,8 +1417,7 @@ def price_tags_print(request, store_id):
         "catalog/price_tags_print.html",
         {
             "store": store,
-            "pages": pages,
-            "layout": layout,
+            "labels": labels,
             "settings": settings,
             "currency_label": currency_label,
             "total_labels": total_labels,
@@ -1392,7 +1451,8 @@ def price_tags_bulk_set(request, store_id):
     limit_source = request.POST.get("limit_source") or ""
     variants = (
         ProductVariant.objects.filter(store=store, barcode__in=selected)
-        .select_related("product", "color", "size")
+        .select_related("product", "color", "print_pattern", "size")
+        .prefetch_related("additional_colors")
     )
     variant_map = {variant.barcode: variant for variant in variants}
     tags = {}
@@ -1501,13 +1561,14 @@ def price_tags_lookup(request, store_id):
     query = request.GET.get("q", "").strip()
     results = []
     if query:
-        for variant in search_variants(store=store, query=query, limit=20):
+        for variant in search_variants(store=store, query=query, limit=20).filter(product__is_active=True):
             barcode_display = format_barcode_display(variant.barcode) or variant.barcode
             results.append(
                 {
                     "id": variant.id,
                     "product": variant.product.name,
-                    "color": variant.color.name,
+                    "color": variant.color_label,
+                    "print": variant.print_label,
                     "size": variant.size.name,
                     "barcode": variant.barcode,
                     "barcode_display": barcode_display,
@@ -1517,3 +1578,61 @@ def price_tags_lookup(request, store_id):
             )
 
     return JsonResponse({"results": results})
+
+
+@login_required
+@require_GET
+def price_tags_preview_data(request, store_id):
+    store = _resolve_store(request, store_id)
+    require_store_permission(request.user, store, "catalog.price.manage")
+
+    barcode = request.GET.get("barcode", "").strip()
+    if not barcode:
+        return JsonResponse({"error": "Не выбран товар для предпросмотра."}, status=400)
+
+    variant = (
+        ProductVariant.objects.filter(store=store, barcode=barcode, product__is_active=True)
+        .select_related("product", "color", "print_pattern", "size")
+        .prefetch_related("additional_colors")
+        .first()
+    )
+    if variant is None:
+        return JsonResponse({"error": "Товар не найден в этом магазине."}, status=404)
+
+    settings = _normalize_label_settings(
+        {
+            "preset": "custom",
+            "width_mm": request.GET.get("width_mm"),
+            "height_mm": request.GET.get("height_mm"),
+            "barcode_height_mm": request.GET.get("barcode_height_mm"),
+            "barcode_width_mm": request.GET.get("barcode_width_mm"),
+            "font_name_pt": request.GET.get("font_name_pt"),
+            "font_variant_pt": request.GET.get("font_variant_pt"),
+            "font_price_pt": request.GET.get("font_price_pt"),
+            "font_store_pt": request.GET.get("font_store_pt"),
+            "font_currency_pt": request.GET.get("font_currency_pt"),
+            "font_barcode_pt": request.GET.get("font_barcode_pt"),
+        }
+    )
+    label = _build_price_tag_items([variant], label_settings=settings)[0]
+    typography = _compute_label_typography(settings)
+    typography_defaults = _compute_label_typography(
+        {
+            **settings,
+            "font_name_pt": 0,
+            "font_variant_pt": 0,
+            "font_price_pt": 0,
+            "font_store_pt": 0,
+            "font_currency_pt": 0,
+            "font_barcode_pt": 0,
+        }
+    )["sizes"]
+    return JsonResponse(
+        {
+            "barcode_image": label["barcode_image"],
+            "barcode_display": label["barcode_display"],
+            "typography": typography["sizes"],
+            "typography_defaults": typography_defaults,
+            "barcode_height_mm": settings.get("barcode_height_mm") or typography["barcode_height_mm"],
+        }
+    )

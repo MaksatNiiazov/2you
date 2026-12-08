@@ -1,0 +1,45 @@
+.role-permission-toolbar {
+  margin: 0 0 1rem;
+}
+
+.role-permission-search {
+  box-sizing: border-box;
+  width: min(100%, 28rem);
+}
+
+.role-permission-group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgb(148 163 184 / 22%);
+}
+
+.role-permission-action {
+  border: 1px solid rgb(148 163 184 / 35%);
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.65rem;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.role-permission-action:hover,
+.role-permission-action:focus-visible {
+  border-color: #0f8b83;
+  outline: none;
+}
+
+.role-permission-count {
+  margin-left: auto;
+  color: #64748b;
+  font-size: 0.8rem;
+}
+
+[hidden] {
+  display: none !important;
+}

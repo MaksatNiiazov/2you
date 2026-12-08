@@ -14,15 +14,18 @@ from core.exceptions import BusinessMismatchError, ConflictError, NotFoundError
 from .models import (
     BarcodeSequence,
     Color,
+    PrintPattern,
     PriceHistory,
     Product,
     ProductColorImage,
     ProductColorImageSet,
     ProductImage,
     ProductVariant,
+    PrintPattern,
     PriceTagTemplate,
     Size,
     StorePriceTagState,
+    normalize_product_search_name,
 )
 
 _UNSET = object()
@@ -45,6 +48,8 @@ def _validate_owner(business, owner):
 def _validate_color(product, color):
     if product.business_id != color.business_id:
         raise BusinessMismatchError("Цвет и товар принадлежат разным бизнесам.")
+    if not color.is_component:
+        raise ConflictError("Для варианта и изображений выбирайте отдельный цвет.")
 
 
 def _validate_image(image):
@@ -59,12 +64,40 @@ def _lock(obj):
     return type(obj).objects.select_for_update().get(pk=obj.pk)
 
 
-def _ensure_store_business_match(store, product, color, size):
+def _resolve_variant_colors(*, business, color=None, colors=None):
+    components = list(colors) if colors is not None else ([color] if color else [])
+    unique = {component.pk: component for component in components if component is not None}
+    components = list(unique.values())
+    if not components:
+        unknown, _ = Color.objects.get_or_create(
+            business=business,
+            name="Не указан",
+            defaults={"is_component": True},
+        )
+        if not unknown.is_component:
+            unknown.is_component = True
+            unknown.save(update_fields=["is_component"])
+        components = [unknown]
+    if any(component.business_id != business.id for component in components):
+        raise BusinessMismatchError("Цвет и магазин принадлежат разным бизнесам.")
+    if any(not component.is_component for component in components):
+        raise ConflictError("Выберите отдельные цвета, а не готовое сочетание или принт.")
+    return sorted(components, key=lambda component: (component.name.casefold(), component.pk))
+
+
+def _variant_signature(colors, print_pattern=None):
+    color_ids = ",".join(str(color.pk) for color in sorted(colors, key=lambda item: item.pk))
+    return f"{color_ids}|{print_pattern.pk if print_pattern else 0}"
+
+
+def _ensure_store_business_match(store, product, colors, size, print_pattern=None):
     business_id = store.business_id
     if product.business_id != business_id:
         raise BusinessMismatchError("Product and store belong to different businesses")
-    if color.business_id != business_id:
+    if any(color.business_id != business_id for color in colors):
         raise BusinessMismatchError("Color and store belong to different businesses")
+    if print_pattern and print_pattern.business_id != business_id:
+        raise BusinessMismatchError("Print and store belong to different businesses")
     if size.business_id != business_id:
         raise BusinessMismatchError("Size and store belong to different businesses")
 
@@ -353,6 +386,37 @@ def update_color(*, color, name=None, code=None, actor=None):
 
 
 @transaction.atomic
+def create_print_pattern(*, business, name, actor=None):
+    name = (name or "").strip()
+    if not name:
+        raise ConflictError("Укажите название принта.")
+    pattern = PrintPattern.objects.create(business=business, name=name)
+    log_action(actor, "print_pattern.create", pattern, after={"name": pattern.name}, business=business)
+    return pattern
+
+
+@transaction.atomic
+def update_print_pattern(*, print_pattern, name=None, actor=None):
+    print_pattern = _lock(print_pattern)
+    before = {"name": print_pattern.name}
+    if name is not None:
+        name = name.strip()
+        if not name:
+            raise ConflictError("Укажите название принта.")
+        print_pattern.name = name
+    print_pattern.save(update_fields=["name"])
+    log_action(
+        actor,
+        "print_pattern.update",
+        print_pattern,
+        before=before,
+        after={"name": print_pattern.name},
+        business=print_pattern.business,
+    )
+    return print_pattern
+
+
+@transaction.atomic
 def create_size(*, business, name, sort_order=0, actor=None):
     size = Size.objects.create(business=business, name=name, sort_order=sort_order)
     log_action(actor, "size.create", size, after={"name": name})
@@ -373,12 +437,20 @@ def update_size(*, size, name=None, sort_order=None, actor=None):
 
 
 @transaction.atomic
-def create_variant(*, store, product, color, size, sell_price, purchase_price=None, barcode=None, actor=None):
-    _ensure_store_business_match(store, product, color, size)
+def create_variant(
+    *, store, product, size, sell_price, color=None, colors=None, print_pattern=None, purchase_price=None, barcode=None,
+    article="", source_name="", minimum_sell_price=None, source_data=None,
+    is_active=True, actor=None,
+):
+    components = _resolve_variant_colors(business=store.business, color=color, colors=colors)
+    _ensure_store_business_match(store, product, components, size, print_pattern)
+    primary_color, *additional_colors = components
+    signature = _variant_signature(components, print_pattern)
     sell_price = _price(sell_price)
     purchase_price = _price(purchase_price, nullable=True)
-    if ProductVariant.objects.filter(store=store, product=product, color=color, size=size).exists():
-        raise ConflictError("Вариант с таким цветом и размером уже существует.")
+    minimum_sell_price = _price(minimum_sell_price, nullable=True)
+    if ProductVariant.objects.filter(store=store, product=product, variant_signature=signature, size=size).exists():
+        raise ConflictError("Вариант с таким сочетанием цветов, принтом и размером уже существует.")
 
     if barcode:
         if ProductVariant.objects.filter(barcode=barcode).exists():
@@ -390,15 +462,35 @@ def create_variant(*, store, product, color, size, sell_price, purchase_price=No
     variant = ProductVariant.objects.create(
         store=store,
         product=product,
-        color=color,
+        color=primary_color,
+        print_pattern=print_pattern,
+        variant_signature=signature,
         size=size,
         barcode=final_barcode,
+        article=(article or "").strip(),
+        source_name=(source_name or "").strip(),
+        minimum_sell_price=minimum_sell_price,
+        source_data=source_data or {},
         sell_price=sell_price,
         purchase_price=purchase_price,
         on_hand_qty=0,
+        is_active=is_active,
     )
+    variant.additional_colors.set(additional_colors)
 
-    log_action(actor, "variant.create", variant, before=None, after={"barcode": final_barcode}, business=store.business)
+    log_action(
+        actor,
+        "variant.create",
+        variant,
+        before=None,
+        after={
+            "barcode": final_barcode,
+            "article": variant.article,
+            "color_ids": [color.pk for color in components],
+            "print_pattern_id": print_pattern.pk if print_pattern else None,
+        },
+        business=store.business,
+    )
     return variant
 
 
@@ -413,6 +505,7 @@ def create_product_with_variants(
     product_images=None,
     color_images=None,
     actor=None,
+    allow_purchase_price=False,
 ):
     if not variants:
         raise ConflictError("At least one variant is required")
@@ -458,10 +551,12 @@ def create_product_with_variants(
             create_variant(
                 store=store,
                 product=product,
-                color=variant_data["color"],
+                color=variant_data.get("color"),
+                colors=variant_data.get("colors"),
+                print_pattern=variant_data.get("print_pattern"),
                 size=variant_data["size"],
                 sell_price=variant_data["sell_price"],
-                purchase_price=variant_data.get("purchase_price"),
+                purchase_price=variant_data.get("purchase_price") if allow_purchase_price else None,
                 actor=actor,
             )
         )
@@ -536,12 +631,40 @@ def update_variant_status(*, variant, is_active, actor=None):
 
 
 @transaction.atomic
+def update_variant_source_data(*, variant, source_data, actor=None):
+    variant = _lock(variant)
+    source_data = source_data or {}
+    if variant.source_data == source_data:
+        return variant
+    before = {
+        "inferred_family": variant.source_data.get("inferred_family"),
+        "grouping_rule": variant.source_data.get("grouping_rule"),
+    }
+    variant.source_data = source_data
+    variant.save(update_fields=["source_data"])
+    log_action(
+        actor,
+        "variant.source_data.update",
+        variant,
+        before=before,
+        after={
+            "inferred_family": source_data.get("inferred_family"),
+            "grouping_rule": source_data.get("grouping_rule"),
+        },
+        business=variant.store.business,
+    )
+    return variant
+
+
+@transaction.atomic
 def update_variant_details(
     *,
     variant,
-    color,
     size,
     sell_price,
+    color=None,
+    colors=None,
+    print_pattern=None,
     purchase_price=None,
     barcode=None,
     is_active=None,
@@ -550,38 +673,40 @@ def update_variant_details(
 ):
     variant = _lock(variant)
     barcode_value = (barcode or "").strip()
-    if not barcode_value:
-        raise ConflictError("Штрихкод обязателен.")
-    if barcode_value != variant.barcode and ProductVariant.objects.filter(barcode=barcode_value).exclude(pk=variant.pk).exists():
-        raise ConflictError("Штрихкод уже используется.")
+    if barcode_value and barcode_value != variant.barcode:
+        raise ConflictError("Штрихкод варианта нельзя изменить.")
 
-    _ensure_store_business_match(variant.store, variant.product, color, size)
+    components = _resolve_variant_colors(business=variant.store.business, color=color, colors=colors)
+    _ensure_store_business_match(variant.store, variant.product, components, size, print_pattern)
+    primary_color, *additional_colors = components
+    signature = _variant_signature(components, print_pattern)
 
-    if (color != variant.color or size != variant.size) and ProductVariant.objects.filter(
+    if (signature != variant.variant_signature or size != variant.size) and ProductVariant.objects.filter(
         store=variant.store,
         product=variant.product,
-        color=color,
+        variant_signature=signature,
         size=size,
     ).exclude(pk=variant.pk).exists():
-        raise ConflictError("Вариант с таким цветом и размером уже существует.")
+        raise ConflictError("Вариант с таким сочетанием цветов, принтом и размером уже существует.")
 
     before = {
-        "color_id": variant.color_id,
+        "color_ids": [variant.color_id, *variant.additional_colors.values_list("id", flat=True)],
+        "print_pattern_id": variant.print_pattern_id,
         "size_id": variant.size_id,
         "barcode": variant.barcode,
     }
     changed_fields = []
 
-    if color != variant.color:
-        variant.color = color
+    if signature != variant.variant_signature:
+        variant.color = primary_color
+        variant.print_pattern = print_pattern
+        variant.variant_signature = signature
         changed_fields.append("color")
+        changed_fields.extend(["print_pattern", "variant_signature"])
+        variant.additional_colors.set(additional_colors)
     if size != variant.size:
         variant.size = size
         changed_fields.append("size")
-    if barcode_value != variant.barcode:
-        variant.barcode = barcode_value
-        changed_fields.append("barcode")
-
     if changed_fields:
         variant.save(update_fields=changed_fields)
         log_action(
@@ -589,7 +714,12 @@ def update_variant_details(
             "variant.update",
             variant,
             before=before,
-            after={"color_id": variant.color_id, "size_id": variant.size_id, "barcode": variant.barcode},
+            after={
+                "color_ids": [variant.color_id, *variant.additional_colors.values_list("id", flat=True)],
+                "print_pattern_id": variant.print_pattern_id,
+                "size_id": variant.size_id,
+                "barcode": variant.barcode,
+            },
             business=variant.store.business,
         )
 
@@ -647,7 +777,9 @@ def update_product_with_variants(
             raise ConflictError("Вариант относится к другому магазину.")
         update_variant_details(
             variant=entry["variant"],
-            color=entry["color"],
+            color=entry.get("color"),
+            colors=entry.get("colors"),
+            print_pattern=entry.get("print_pattern"),
             size=entry["size"],
             sell_price=entry["sell_price"],
             purchase_price=entry.get("purchase_price") if allow_purchase_price else None,
@@ -661,11 +793,13 @@ def update_product_with_variants(
         create_variant(
             store=store,
             product=product,
-            color=entry["color"],
+            color=entry.get("color"),
+            colors=entry.get("colors"),
+            print_pattern=entry.get("print_pattern"),
             size=entry["size"],
             sell_price=entry["sell_price"],
-            purchase_price=entry.get("purchase_price"),
-            barcode=entry.get("barcode"),
+            purchase_price=entry.get("purchase_price") if allow_purchase_price else None,
+            barcode=None,
             actor=actor,
         )
 
@@ -810,11 +944,117 @@ def delete_variant(*, variant, actor=None):
         raise ConflictError("Нельзя удалить вариант с операциями продаж.") from exc
 
 
+@transaction.atomic
+def delete_product(*, product, actor=None):
+    """Delete an unused product, or archive it when accounting data must remain."""
+    product = _lock(product)
+    variants = list(
+        ProductVariant.objects.select_for_update()
+        .filter(product=product)
+        .order_by("pk")
+    )
+    variant_ids = [variant.pk for variant in variants]
+    stocked_variant_count = sum(1 for variant in variants if variant.on_hand_qty > 0)
+
+    has_history = False
+    if variant_ids:
+        from audit.models import StockMovement
+        from inventory.models import InventoryItem
+        from pos.models import SaleItem
+        from purchasing.models import IncomingShipmentLine
+        from warehouse.models import TransferLine, WriteOffLine
+
+        reference_checks = (
+            StockMovement.objects.filter(variant_id__in=variant_ids),
+            InventoryItem.objects.filter(variant_id__in=variant_ids),
+            IncomingShipmentLine.objects.filter(variant_id__in=variant_ids),
+            SaleItem.objects.filter(variant_id__in=variant_ids),
+            WriteOffLine.objects.filter(variant_id__in=variant_ids),
+            TransferLine.objects.filter(
+                Q(variant_id__in=variant_ids) | Q(destination_variant_id__in=variant_ids)
+            ),
+            PriceHistory.objects.filter(variant_id__in=variant_ids),
+        )
+        has_history = any(reference.exists() for reference in reference_checks)
+
+    if stocked_variant_count or has_history:
+        was_active = product.is_active
+        if was_active:
+            product.is_active = False
+            product.save(update_fields=["is_active"])
+            log_action(
+                actor,
+                "product.archive",
+                product,
+                before={"name": product.name, "is_active": was_active},
+                after={"name": product.name, "is_active": False},
+                metadata={
+                    "reason": "stock_or_history",
+                    "variant_count": len(variants),
+                    "stocked_variant_count": stocked_variant_count,
+                    "has_history": has_history,
+                },
+                business=product.business,
+            )
+        return {
+            "status": "archived",
+            "already_archived": not was_active,
+            "variant_count": len(variants),
+        }
+
+    try:
+        # Keep deletion and its audit entries atomic even if another protected
+        # relationship was added to a variant without being listed above.
+        with transaction.atomic():
+            for variant in variants:
+                log_action(
+                    actor,
+                    "variant.delete",
+                    variant,
+                    before={"id": variant.pk, "barcode": variant.barcode},
+                    business=product.business,
+                )
+                variant.delete()
+            log_action(
+                actor,
+                "product.delete",
+                product,
+                before={
+                    "name": product.name,
+                    "is_active": product.is_active,
+                    "variant_count": len(variants),
+                },
+                business=product.business,
+            )
+            product.delete()
+    except ProtectedError:
+        # A protected relation discovered during deletion means the accounting
+        # history takes precedence over physical removal.
+        was_active = product.is_active
+        if was_active:
+            product.is_active = False
+            product.save(update_fields=["is_active"])
+            log_action(
+                actor,
+                "product.archive",
+                product,
+                before={"name": product.name, "is_active": True},
+                after={"name": product.name, "is_active": False},
+                metadata={"reason": "protected_relation", "variant_count": len(variants)},
+                business=product.business,
+            )
+        return {"status": "archived", "already_archived": not was_active, "variant_count": len(variants)}
+
+    return {"status": "deleted", "variant_count": len(variants)}
+
+
 def get_variant_by_barcode(barcode):
     candidates = expand_barcode_candidates(barcode)
     for candidate in candidates:
         try:
-            return ProductVariant.objects.select_related("product", "color", "size", "store").get(barcode=candidate)
+            return ProductVariant.objects.select_related(
+                "product", "color", "print_pattern", "size", "store"
+            ).prefetch_related("additional_colors").get(barcode=candidate)
         except ProductVariant.DoesNotExist:
             continue
     raise NotFoundError("Variant not found for barcode")
@@ -846,7 +1086,8 @@ def search_variants(*, store, query, limit=20):
 
     base_qs = (
         ProductVariant.objects
-        .select_related("product", "color", "size")
+        .select_related("product", "color", "print_pattern", "size")
+        .prefetch_related("additional_colors")
         .filter(
             store=store,
             is_active=True,
@@ -859,8 +1100,10 @@ def search_variants(*, store, query, limit=20):
             return exact_barcode_qs
 
     search_filter = (
-        Q(product__name__icontains=value)
+        Q(product__name_search__contains=normalize_product_search_name(value))
         | Q(color__name__icontains=value)
+        | Q(additional_colors__name__icontains=value)
+        | Q(print_pattern__name__icontains=value)
         | Q(size__name__icontains=value)
         | Q(barcode__icontains=value)
     )
@@ -871,6 +1114,7 @@ def search_variants(*, store, query, limit=20):
     qs = (
         base_qs
         .filter(search_filter)
+        .distinct()
         .order_by(
             "product__name",
             "color__name",

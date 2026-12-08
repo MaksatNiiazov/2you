@@ -1,7 +1,7 @@
 ﻿{% extends "base.html" %}
 {% block title %}POS{% endblock %}
-{% block page_title %}Касса — {{ store.name }}{% endblock %}
-{% block page_subtitle %}Сканирование товара, корзина и оформление продажи{% endblock %}
+{% block page_title %}Касса{% endblock %}
+{% block page_subtitle %}Сканируйте товары и оформляйте продажу{% endblock %}
 
 {% block content %}
 <div class="pos-layout">
@@ -9,53 +9,26 @@
         <div class="card pos-card pos-search-card">
             <div class="card-header">
                 <div>
-                    <h3>Поиск товара</h3>
-                    <p class="help-text">Сканируйте штрихкод или выберите товар.</p>
+                    <h3>Добавление товара</h3>
+                    <p class="help-text">Наведите сканер на штрихкод или найдите товар по названию.</p>
                 </div>
             </div>
-            <form method="post" action="{% url 'pos:add' store.id %}" class="pos-search pos-search-compact">
-                {% csrf_token %}
-                <div class="field pos-search-field">
-                    <label>Поиск (штрихкод или название)</label>
-                    <input class="input-lg scanner-input" type="text" name="barcode" autofocus required autocomplete="off" inputmode="search" aria-describedby="scanner-help" data-lookup-url="{% url 'pos:lookup' store.id %}" id="barcode-input" />
-                    <div class="scanner-status" id="scanner-help"><span class="status-dot" aria-hidden="true"></span>Готово к сканированию · Enter добавляет товар</div>
-                    <div class="help-text text-danger is-hidden" id="lookup-error"></div>
-                    <div class="lookup-results is-hidden" id="lookup-results"></div>
-                    <div class="lookup-selected is-hidden" id="lookup-selected">
-                        <div class="lookup-selected-title">Выбранный товар</div>
-                        <div class="lookup-selected-grid">
-                            <div>
-                                <div class="help-text">Товар</div>
-                                <div id="lookup-selected-name"></div>
-                            </div>
-                            <div>
-                                <div class="help-text">Цвет</div>
-                                <div id="lookup-selected-color"></div>
-                            </div>
-                            <div>
-                                <div class="help-text">Размер</div>
-                                <div id="lookup-selected-size"></div>
-                            </div>
-                            <div>
-                                <div class="help-text">Штрихкод</div>
-                                <div id="lookup-selected-barcode"></div>
-                            </div>
-                        </div>
+            <div class="pos-search pos-search-compact">
+                <form method="post" action="{% url 'pos:add' store.id %}" class="pos-search-form">
+                    {% csrf_token %}
+                    <div class="field pos-search-field">
+                        <label for="barcode-input">Штрихкод или название</label>
+                        <input class="input-lg scanner-input" type="text" name="barcode" placeholder="Сканируйте или начните вводить…" autofocus required autocomplete="off" spellcheck="false" inputmode="search" aria-describedby="scanner-help" data-currency="{{ store.business.currency_code }}" data-lookup-url="{% url 'pos:lookup' store.id %}" id="barcode-input" />
+                        <div class="scanner-status" id="scanner-help" role="status" aria-live="polite"><span class="status-dot" aria-hidden="true"></span>Сканер готов</div>
+                        <div class="help-text text-danger is-hidden" id="lookup-error" role="alert"></div>
+                        <div class="lookup-results is-hidden" id="lookup-results" aria-live="polite"></div>
                     </div>
-                </div>
-                <div class="field pos-qty-field">
-                    <label>Количество</label>
-                    <input type="number" name="qty" value="1" min="1" />
-                </div>
-                <div class="pos-search-actions">
-                    <button class="btn" type="submit">Добавить</button>
-                    <button class="btn btn-secondary" formaction="{% url 'pos:clear' store.id %}" formmethod="post">Очистить корзину</button>
-                </div>
-            </form>
+                    <button class="sr-only" type="submit" tabindex="-1" aria-hidden="true">Добавить точное совпадение</button>
+                </form>
+            </div>
             <div class="pos-shortcuts">
-                <span class="badge">F8: К оплате</span>
-                <span class="badge">Esc: Закрыть окно оплаты</span>
-                <span class="badge">Ctrl + Enter: Провести чек</span>
+                {% if cashdesk_open and items %}<span class="badge"><kbd>F8</kbd> Открыть оплату</span>{% endif %}
+                <span class="badge"><kbd>Esc</kbd> Закрыть окно оплаты</span>
             </div>
         </div>
 
@@ -63,38 +36,45 @@
             <div class="card-header">
                 <div>
                     <h3>Корзина</h3>
-                    <div class="help-text">Проверьте позиции и остаток перед оплатой.</div>
+                    <div class="help-text">Проверьте товары и количество перед оплатой.</div>
+                </div>
+                <div class="card-actions pos-cart-header-actions">
+                    {% if items %}
+                        <form method="post" action="{% url 'pos:clear' store.id %}" class="form-inline" onsubmit="return confirm('Очистить все товары в корзине?')">
+                            {% csrf_token %}
+                            <button class="btn btn-secondary btn-xs" type="submit">Очистить корзину</button>
+                        </form>
+                    {% endif %}
+                    <span class="badge pos-cart-count"><span id="cart-lines-count">{{ items|length }}</span> поз.</span>
                 </div>
             </div>
-            <div class="help-text text-danger is-hidden" id="cart-error"></div>
-            <table class="table" id="cart-table" data-update-url="{% url 'pos:cart_update' store.id %}">
+            <div class="help-text text-danger is-hidden" id="cart-error" role="alert"></div>
+            <div class="sr-only" id="cart-live-status" role="status" aria-live="polite" aria-atomic="true"></div>
+            <div class="table-wrap pos-table-wrap">
+            <table class="table" id="cart-table" aria-label="Товары в корзине" data-update-url="{% url 'pos:cart_update' store.id %}">
                 <thead>
                     <tr>
-                        <th>Товар</th>
-                        <th>Цвет</th>
-                        <th>Размер</th>
-                        <th>Цена</th>
-                        <th>Кол-во</th>
-                        <th>Сумма</th>
-                        <th>Остаток</th>
-                        <th>Действие</th>
+                        <th scope="col">Товар и вариант</th>
+                        <th scope="col">Цена</th>
+                        <th scope="col">Количество</th>
+                        <th scope="col">Сумма</th>
+                        <th scope="col">Доступно</th>
+                        <th scope="col"><span class="sr-only">Действие</span></th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for item in items %}
                         <tr data-cart-item="1">
-                            <td>{{ item.variant.product.name }}</td>
-                            <td>{{ item.variant.color.name }}</td>
-                            <td>{{ item.variant.size.name }}</td>
-                            <td>{{ item.variant.sell_price }}</td>
+                            <td class="pos-product-cell"><strong>{{ item.variant.product.name }}</strong><div class="help-text">{{ item.variant.color_label }}{% if item.variant.print_label %} · Принт: {{ item.variant.print_label }}{% endif %} · {{ item.variant.size.name }}</div></td>
+                            <td>{{ item.variant.sell_price }} {{ store.business.currency_code }}</td>
                             <td>
                                 <div class="inline cart-qty">
-                                    <button class="btn btn-secondary btn-xs" type="button" data-cart-action="decrease" data-barcode="{{ item.variant.barcode }}">-</button>
-                                    <input class="cart-qty-input" type="number" min="1" step="1" value="{{ item.qty }}" data-last="{{ item.qty }}" data-barcode="{{ item.variant.barcode }}" />
-                                    <button class="btn btn-secondary btn-xs" type="button" data-cart-action="increase" data-barcode="{{ item.variant.barcode }}">+</button>
+                                    <button class="btn btn-secondary btn-xs" type="button" aria-label="Уменьшить количество: {{ item.variant.product.name }}" data-cart-action="decrease" data-barcode="{{ item.variant.barcode }}">−</button>
+                                    <input class="cart-qty-input" type="number" min="1" step="1" inputmode="numeric" aria-label="Количество: {{ item.variant.product.name }}" value="{{ item.qty }}" data-last="{{ item.qty }}" data-barcode="{{ item.variant.barcode }}" />
+                                    <button class="btn btn-secondary btn-xs" type="button" aria-label="Увеличить количество: {{ item.variant.product.name }}" data-cart-action="increase" data-barcode="{{ item.variant.barcode }}">+</button>
                                 </div>
                             </td>
-                            <td>{{ item.line_total }}</td>
+                            <td>{{ item.line_total }} {{ store.business.currency_code }}</td>
                             <td>
                                 {% if item.available <= 0 %}
                                     <span class="badge danger">0</span>
@@ -103,20 +83,21 @@
                                 {% else %}
                                     <span class="badge success">{{ item.available }}</span>
                                 {% endif %}
-                                <div class="help-text">На складе: {{ item.in_stock }}</div>
+                                <div class="help-text">на складе: {{ item.in_stock }}</div>
                             </td>
                             <td>
-                                <button class="btn btn-secondary btn-xs" type="button" data-cart-action="remove" data-barcode="{{ item.variant.barcode }}">Удалить</button>
+                                <button class="btn btn-secondary btn-xs pos-remove-button" type="button" aria-label="Удалить {{ item.variant.product.name }} из корзины" data-cart-action="remove" data-barcode="{{ item.variant.barcode }}">Удалить</button>
                             </td>
                         </tr>
                     {% empty %}
-                        <tr><td colspan="8">Корзина пуста</td></tr>
+                        <tr><td colspan="6"><div class="pos-empty-state"><strong>Корзина пока пуста</strong><span>Отсканируйте штрихкод или найдите товар по названию.</span></div></td></tr>
                     {% endfor %}
                 </tbody>
             </table>
+            </div>
         </div>
 
-        <div class="card pos-card">
+        <div class="card pos-card pos-operations-card">
             <div class="card-header">
                 <div>
                     <h3>Касса и чеки</h3>
@@ -124,7 +105,7 @@
                 </div>
             </div>
             <div class="pos-ops-grid">
-                <div class="pos-ops-pane">
+                <div class="pos-ops-pane" id="cashdesk-controls">
                     <div class="pos-section-title">Смена кассы</div>
                     <div class="inline mb-8">
                         {% if cashdesk_open %}
@@ -139,10 +120,36 @@
                     {% endif %}
                     <div class="card-actions">
                         {% if can_open_cashdesk %}
-                            <form method="post" action="{% url 'pos:open_cashdesk' store.id %}" class="form-inline">
-                                {% csrf_token %}
-                                <button class="btn" type="submit" {% if cashdesk_open %}disabled{% endif %}>Открыть кассу</button>
-                            </form>
+                            {% if not cashdesk_open %}
+                                {% if pin_authenticated_cashier %}
+                                    <form method="post" action="{% url 'pos:open_cashdesk' store.id %}" class="form-inline">
+                                        {% csrf_token %}
+                                        <button class="btn" type="submit">Открыть смену</button>
+                                    </form>
+                                {% elif cashiers %}
+                                    <form method="post" action="{% url 'pos:open_cashdesk' store.id %}" class="form">
+                                        {% csrf_token %}
+                                        <div class="field">
+                                            <label for="cashier-id">Кассир</label>
+                                            <select id="cashier-id" name="cashier_id" required>
+                                                <option value="" selected disabled>Выберите себя</option>
+                                                {% for cashier in cashiers %}
+                                                    <option value="{{ cashier.id }}">
+                                                        {% if cashier.user.get_full_name %}{{ cashier.user.get_full_name }} ({{ cashier.user.username }}){% else %}{{ cashier.user.username }}{% endif %}
+                                                    </option>
+                                                {% endfor %}
+                                            </select>
+                                        </div>
+                                        <div class="field">
+                                            <label for="cashier-pin">Личный PIN</label>
+                                            <input id="cashier-pin" type="password" name="cashier_pin" inputmode="numeric" autocomplete="one-time-code" minlength="4" maxlength="8" pattern="[0-9]{4,8}" required />
+                                        </div>
+                                        <button class="btn" type="submit">Подтвердить и открыть смену</button>
+                                    </form>
+                                {% else %}
+                                    <div class="help-text">Нет сотрудников с доступом кассира и настроенным PIN. Настройте PIN в карточке сотрудника.</div>
+                                {% endif %}
+                            {% endif %}
                         {% endif %}
                         {% if can_close_cashdesk %}
                             <form method="post" action="{% url 'pos:close_cashdesk' store.id %}" class="form-inline">
@@ -177,29 +184,21 @@
                     <div class="help-text">Проверьте итог и откройте окно оплаты.</div>
                 </div>
                 <div class="card-actions">
-                    <button
-                        class="btn btn-success"
-                        type="button"
-                        id="open-payment-modal"
-                        data-lock-cashdesk="{% if cashdesk_open %}0{% else %}1{% endif %}"
-                        {% if not cashdesk_open or not items %}disabled{% endif %}
-                    >
-                        К оплате
-                    </button>
+                    {% if cashdesk_open %}
+                        <button class="btn btn-success" type="button" id="open-payment-modal" data-lock-cashdesk="0" {% if not items %}disabled{% endif %}>К оплате</button>
+                    {% elif can_open_cashdesk %}
+                        <a class="btn btn-success" href="#cashdesk-controls">Открыть смену</a>
+                    {% else %}
+                        <button class="btn btn-success" type="button" id="open-payment-modal" data-lock-cashdesk="1" disabled>К оплате</button>
+                    {% endif %}
                 </div>
             </div>
-            <div class="pos-summary" id="payment-total" data-subtotal="{{ subtotal }}">
-                <div class="help-text">Подытог: <span id="subtotal-value">{{ subtotal }}</span></div>
-                <div class="help-text">Скидка: <span id="discount-amount">0.00</span></div>
-                <strong>Итого к оплате: <span id="total-value">{{ subtotal }}</span></strong>
-                <div class="help-text">Оплачено: <span id="paid-value">0.00</span></div>
-                <div class="help-text">Осталось: <span id="remaining-value">0.00</span></div>
+            <div class="pos-summary" id="payment-total" data-subtotal="{{ subtotal }}" data-currency="{{ store.business.currency_code }}">
+                <div class="help-text">Подытог, {{ store.business.currency_code }} <span id="subtotal-value">{{ subtotal }}</span></div>
+                <div class="help-text">Скидка, {{ store.business.currency_code }} <span id="discount-amount">0.00</span></div>
+                <strong>Итого <span class="pos-total-amount"><span id="total-value">{{ subtotal }}</span> {{ store.business.currency_code }}</span></strong>
             </div>
-            <div class="pos-payment-meta">
-                <div class="help-text">Позиции в чеке: <strong id="cart-lines-count">{{ items|length }}</strong></div>
-                <div class="help-text">Осталось оплатить: <strong id="payment-remaining-inline">0.00</strong></div>
-            </div>
-            <p class="help-text" id="payment-open-hint">
+            <p class="help-text {% if cashdesk_open and items %}is-hidden{% endif %}" id="payment-open-hint">
                 {% if not cashdesk_open %}
                     Откройте кассу, чтобы провести продажу.
                 {% elif not items %}
@@ -212,22 +211,28 @@
     </div>
 </div>
 
-<div class="modal is-hidden pos-payment-modal" id="pos-payment-modal" aria-hidden="true">
+<div class="modal is-hidden pos-payment-modal" id="pos-payment-modal" role="dialog" aria-modal="true" aria-labelledby="payment-modal-title" aria-hidden="true">
     <div class="modal-backdrop" data-payment-modal-close="true"></div>
     <div class="modal-dialog">
         <div class="card pos-card pos-payment-dialog">
             <div class="card-header">
                 <div>
-                    <h3>Проведение продажи</h3>
+                    <h3 id="payment-modal-title">Проведение продажи</h3>
                     <div class="help-text">Скидка, итог и способы оплаты.</div>
                 </div>
                 <button class="btn btn-secondary btn-xs" type="button" data-payment-modal-close="true">Закрыть</button>
             </div>
             <form method="post" action="{% url 'pos:checkout' store.id %}" class="form" id="payment-form">
                 {% csrf_token %}
+                <input type="hidden" name="idempotency_key" value="{{ checkout_idempotency_key }}" />
                 {% if can_apply_discounts %}
-                    <div class="pos-section">
-                        <div class="pos-section-title">Скидка</div>
+                    <details class="pos-section pos-discount-disclosure">
+                        <summary class="pos-discount-summary">
+                            <span class="pos-discount-summary-copy">
+                                <strong>Скидка</strong>
+                                <small id="discount-summary-status" data-currency="{{ store.business.currency_code }}">Не применяется</small>
+                            </span>
+                        </summary>
                         <div class="grid two payment-discount">
                             <div class="field">
                                 <label>Тип</label>
@@ -242,7 +247,7 @@
                                 <input type="number" name="discount_value" id="discount-value" step="0.01" min="0" value="0" />
                             </div>
                         </div>
-                    </div>
+                    </details>
                 {% else %}
                     <input type="hidden" name="discount_type" value="none" />
                     <input type="hidden" name="discount_value" value="0" />
@@ -251,11 +256,9 @@
                 <div class="pos-section">
                     <div class="pos-section-title">Итог</div>
                     <div class="pos-summary">
-                        <div class="help-text">Подытог: <span id="subtotal-value-modal">{{ subtotal }}</span></div>
-                        <div class="help-text">Скидка: <span id="discount-amount-modal">0.00</span></div>
-                        <strong>Итого к оплате: <span id="total-value-modal">{{ subtotal }}</span></strong>
-                        <div class="help-text">Оплачено: <span id="paid-value-modal">0.00</span></div>
-                        <div class="help-text">Осталось: <span id="remaining-value-modal">0.00</span></div>
+                        <div class="help-text">Подытог, {{ store.business.currency_code }}: <span id="subtotal-value-modal">{{ subtotal }}</span></div>
+                        <div class="help-text">Скидка, {{ store.business.currency_code }}: <span id="discount-amount-modal">0.00</span></div>
+                        <strong>Итого к оплате, {{ store.business.currency_code }}: <span id="total-value-modal">{{ subtotal }}</span></strong>
                     </div>
                 </div>
 
@@ -281,20 +284,32 @@
                                     </label>
                                 </div>
                             </div>
-                            <div class="field">
-                                <label>Сумма</label>
-                                <input type="number" name="payment_amount" step="0.01" min="0" value="0" />
+                            <input type="hidden" name="payment_amount" value="0" />
+                            <input type="hidden" name="payment_received" value="" />
+                            <div class="payment-settlement-fields payment-cash-fields">
+                                <div class="field">
+                                    <label>Принято, {{ store.business.currency_code }}</label>
+                                    <input class="payment-cash-received" type="number" step="0.01" min="0" inputmode="decimal" value="0" />
+                                </div>
+                                <div class="payment-change" aria-live="polite">
+                                    <span>Сдача</span>
+                                    <strong><span data-payment-change>0,00</span> {{ store.business.currency_code }}</strong>
+                                </div>
+                            </div>
+                            <div class="payment-auto-field is-hidden">
+                                <span>К оплате</span>
+                                <strong><span data-payment-auto-amount>0,00</span> {{ store.business.currency_code }}</strong>
                             </div>
                             <div class="field">
                                 <label>Удалить</label>
-                                <button class="btn btn-secondary" type="button" onclick="removePaymentRow(this)">Удалить</button>
+                                <button class="btn btn-secondary payment-row-remove" type="button" onclick="removePaymentRow(this)">Удалить</button>
                             </div>
                         </div>
                     </div>
-                    <button class="btn btn-secondary" type="button" onclick="addPaymentRow()">Добавить оплату</button>
+                    <button class="btn btn-secondary" type="button" id="payment-add-row" onclick="addPaymentRow()">Добавить оплату</button>
 
                     <div class="inline mt-12 pos-remaining">
-                        <strong>Осталось оплатить: <span id="payment-remaining">0.00</span></strong>
+                        <strong>Осталось оплатить, {{ store.business.currency_code }}: <span id="payment-remaining">0.00</span></strong>
                     </div>
                     <p class="help-text text-danger is-hidden" id="payment-error">Сумма оплат должна быть равна итогу.</p>
                     <div class="card-actions">
@@ -327,13 +342,25 @@
                 </label>
             </div>
         </div>
-        <div class="field">
-            <label>Сумма</label>
-            <input type="number" name="payment_amount" step="0.01" min="0" value="0" />
+        <input type="hidden" name="payment_amount" value="0" />
+        <input type="hidden" name="payment_received" value="" />
+        <div class="payment-settlement-fields payment-cash-fields">
+            <div class="field">
+                <label>Принято, {{ store.business.currency_code }}</label>
+                <input class="payment-cash-received" type="number" step="0.01" min="0" inputmode="decimal" value="0" />
+            </div>
+            <div class="payment-change" aria-live="polite">
+                <span>Сдача</span>
+                <strong><span data-payment-change>0,00</span> {{ store.business.currency_code }}</strong>
+            </div>
+        </div>
+        <div class="payment-auto-field is-hidden">
+            <span>К оплате</span>
+            <strong><span data-payment-auto-amount>0,00</span> {{ store.business.currency_code }}</strong>
         </div>
         <div class="field">
             <label>Удалить</label>
-            <button class="btn btn-secondary" type="button" onclick="removePaymentRow(this)">Удалить</button>
+            <button class="btn btn-secondary payment-row-remove" type="button" onclick="removePaymentRow(this)">Удалить</button>
         </div>
     </div>
 </template>
@@ -344,35 +371,20 @@
         const resultsEl = document.getElementById('lookup-results');
         const errorEl = document.getElementById('lookup-error');
         const form = input?.closest('form');
-        const selectedEl = document.getElementById('lookup-selected');
-        const selectedName = document.getElementById('lookup-selected-name');
-        const selectedColor = document.getElementById('lookup-selected-color');
-        const selectedSize = document.getElementById('lookup-selected-size');
-        const selectedBarcodeEl = document.getElementById('lookup-selected-barcode');
         if (!input || !resultsEl || !form) {
             return;
         }
         let timer = null;
         let lastResults = [];
         let selectedBarcode = null;
+        let lookupRequestId = 0;
+        const currencyCode = input.dataset.currency || 'KGS';
+        const moneyFormatter = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-        function renderSelected(item) {
-            if (!selectedEl || !selectedName || !selectedColor || !selectedSize || !selectedBarcodeEl) {
-                return;
-            }
-            if (!item) {
-                selectedEl.classList.add('is-hidden');
-                selectedName.textContent = '';
-                selectedColor.textContent = '';
-                selectedSize.textContent = '';
-                selectedBarcodeEl.textContent = '';
-                return;
-            }
-            selectedName.textContent = item.product || '';
-            selectedColor.textContent = item.color || '';
-            selectedSize.textContent = item.size || '';
-            selectedBarcodeEl.textContent = item.barcode_display || item.barcode || '';
-            selectedEl.classList.remove('is-hidden');
+        function formatMoney(value) {
+            const normalized = String(value ?? '').replace(/\s/g, '').replace(/[A-Za-zА-Яа-я]/g, '').replace(',', '.');
+            const amount = Number(normalized);
+            return moneyFormatter.format(Number.isFinite(amount) ? amount : 0);
         }
 
         function isLikelyBarcode(value) {
@@ -393,16 +405,22 @@
             }
         }
 
-        function selectVariant(item, submit) {
+        function escapeHtml(value) {
+            return String(value ?? '')
+                .replaceAll('&', '&amp;')
+                .replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;')
+                .replaceAll('"', '&quot;')
+                .replaceAll("'", '&#39;');
+        }
+
+        function addVariant(item) {
             selectedBarcode = item.barcode;
             input.value = item.barcode;
             resultsEl.classList.add('is-hidden');
             resultsEl.innerHTML = '';
             clearError();
-            renderSelected(item);
-            if (submit) {
-                form.submit();
-            }
+            form.requestSubmit();
         }
 
         function renderResults(results, query) {
@@ -410,55 +428,36 @@
             if (!results.length) {
                 resultsEl.innerHTML = '<div class="lookup-empty">Ничего не найдено.</div>';
                 resultsEl.classList.remove('is-hidden');
+                if (input.value.trim() !== query) {
+                    resultsEl.classList.add('is-hidden');
+                }
                 return;
             }
 
-            const rows = results.map((item) => {
+            const options = results.map((item) => {
                 const available = parseInt(item.available, 10);
-                const stock = parseInt(item.stock, 10);
-                let badge = `<span class="badge success">${stock}</span>`;
-                if (available <= 0) {
-                    badge = '<span class="badge danger">0</span>';
-                } else if (available <= 3) {
-                    badge = `<span class="badge warning">${stock}</span>`;
-                }
-                const barcodeLabel = item.barcode_display || item.barcode;
+                const badgeClass = available <= 0 ? 'danger' : available <= 3 ? 'warning' : 'success';
+                const stockLabel = available <= 0 ? 'Нет в наличии' : `Доступно: ${available}`;
                 return `
-                    <tr>
-                        <td>${item.product}</td>
-                        <td>${item.color}</td>
-                        <td>${item.size}</td>
-                        <td>${barcodeLabel}</td>
-                        <td>${item.price}</td>
-                        <td>${badge}<div class="help-text">Доступно: ${item.available}</div></td>
-                        <td><button type="button" class="btn btn-secondary" data-barcode="${item.barcode}">Выбрать</button></td>
-                    </tr>
+                    <button type="button" class="lookup-option" role="option" aria-selected="false" data-barcode="${escapeHtml(item.barcode)}">
+                        <span class="lookup-option-main">
+                            <strong>${escapeHtml(item.product)}</strong>
+                            <span class="help-text">${[item.color, item.print ? `Принт: ${item.print}` : "", item.size].filter(Boolean).map(escapeHtml).join(" · ")} · ${formatMoney(item.price)} ${escapeHtml(currencyCode)}</span>
+                        </span>
+                        <span class="badge ${badgeClass}">${escapeHtml(stockLabel)}</span>
+                        <span class="lookup-option-action">Добавить в корзину</span>
+                    </button>
                 `;
             }).join('');
 
-            resultsEl.innerHTML = `
-                <table class="table">
-                    <thead>
-                        <tr>
-                            <th>Товар</th>
-                            <th>Цвет</th>
-                            <th>Размер</th>
-                            <th>Штрихкод</th>
-                            <th>Цена</th>
-                            <th>В наличии</th>
-                            <th>Действие</th>
-                        </tr>
-                    </thead>
-                    <tbody>${rows}</tbody>
-                </table>
-            `;
+            resultsEl.innerHTML = `<div class="lookup-options" role="listbox" aria-label="Найденные варианты товара">${options}</div>`;
             resultsEl.classList.remove('is-hidden');
             resultsEl.querySelectorAll('button[data-barcode]').forEach((button) => {
                 button.addEventListener('click', () => {
                     const barcode = button.getAttribute('data-barcode');
                     const item = lastResults.find((row) => row.barcode === barcode);
                     if (item) {
-                        selectVariant(item, false);
+                        addVariant(item);
                     }
                 });
             });
@@ -466,7 +465,7 @@
             if (isLikelyBarcode(query)) {
                 const exact = results.find((row) => row.barcode === query || row.barcode_display === query);
                 if (exact && results.length === 1) {
-                    selectVariant(exact, true);
+                    addVariant(exact);
                 }
             }
         }
@@ -476,25 +475,32 @@
             if (!url) {
                 return;
             }
+            const requestId = ++lookupRequestId;
             fetch(`${url}?q=${encodeURIComponent(value)}`)
                 .then((response) => response.json())
                 .then((data) => {
+                    if (requestId !== lookupRequestId || input.value.trim() !== value) {
+                        return;
+                    }
                     renderResults(data.results || [], value);
                 })
                 .catch(() => {
-                    resultsEl.classList.add('is-hidden');
+                    if (requestId === lookupRequestId) {
+                        showError('Не удалось выполнить поиск. Попробуйте ещё раз.');
+                        resultsEl.classList.add('is-hidden');
+                    }
                 });
         }
 
         input.addEventListener('input', () => {
             const value = input.value.trim();
             selectedBarcode = null;
-            renderSelected(null);
+            lookupRequestId += 1;
+            resultsEl.classList.add('is-hidden');
+            resultsEl.replaceChildren();
+            lastResults = [];
             clearError();
             if (!value) {
-                resultsEl.classList.add('is-hidden');
-                resultsEl.innerHTML = '';
-                lastResults = [];
                 return;
             }
             if (timer) {
@@ -517,10 +523,9 @@
             if (exact) {
                 selectedBarcode = exact.barcode;
                 input.value = exact.barcode;
-                renderSelected(exact);
                 return;
             }
-            showError('Выберите товар из списка.');
+            showError('Найдите товар и нажмите «Добавить в корзину».');
             event.preventDefault();
         });
     })();
@@ -546,6 +551,12 @@
             return Number.isNaN(parsed) ? 0 : parsed;
         }
 
+        const moneyFormatter = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        function formatMoney(value) {
+            return moneyFormatter.format(parseNumber(value));
+        }
+
         function setText(ids, value) {
             ids.forEach((id) => {
                 const element = document.getElementById(id);
@@ -562,7 +573,11 @@
             paymentModal.classList.remove('is-hidden');
             paymentModal.setAttribute('aria-hidden', 'false');
             document.body.style.overflow = 'hidden';
-            if (checkoutButton) {
+            const cashReceived = paymentRows?.querySelector('.payment-cash-received:not([disabled])');
+            if (cashReceived) {
+                cashReceived.focus();
+                cashReceived.select();
+            } else if (checkoutButton) {
                 checkoutButton.focus();
             }
         }
@@ -574,17 +589,24 @@
             paymentModal.classList.add('is-hidden');
             paymentModal.setAttribute('aria-hidden', 'true');
             document.body.style.overflow = '';
-            if (openPaymentBtn) {
+            if (openPaymentBtn && !openPaymentBtn.disabled) {
                 openPaymentBtn.focus();
+            } else {
+                document.getElementById('barcode-input')?.focus();
             }
         }
 
         function bindPaymentInputs() {
-            const inputs = paymentRows ? paymentRows.querySelectorAll('input[name="payment_amount"]') : [];
+            const inputs = paymentRows ? paymentRows.querySelectorAll('.payment-cash-received') : [];
             inputs.forEach((input) => {
-                input.removeEventListener('input', updatePaymentState);
-                input.addEventListener('input', updatePaymentState);
+                input.removeEventListener('input', handleCashReceivedInput);
+                input.addEventListener('input', handleCashReceivedInput);
             });
+        }
+
+        function handleCashReceivedInput(event) {
+            event.target.dataset.touched = 'true';
+            updatePaymentState();
         }
 
         function handlePaymentMethodChange(event) {
@@ -597,6 +619,8 @@
             if (hidden) {
                 hidden.value = radio.value;
             }
+            bindPaymentMethodInputs();
+            updatePaymentState();
         }
 
         function bindPaymentMethodInputs() {
@@ -625,6 +649,22 @@
                     hidden.value = radios[0].value;
                 }
             });
+
+            rows.forEach((row) => {
+                const currentMethod = row.querySelector('input[name="payment_method"]')?.value;
+                row.querySelectorAll('.payment-method-chooser input[type="radio"]').forEach((radio) => {
+                    const usedByAnotherRow = [...rows].some((otherRow) => (
+                        otherRow !== row && otherRow.querySelector('input[name="payment_method"]')?.value === radio.value
+                    ));
+                    const unavailable = usedByAnotherRow && radio.value !== currentMethod;
+                    radio.disabled = unavailable;
+                    radio.closest('.payment-method-pill')?.classList.toggle('is-hidden', unavailable);
+                });
+            });
+            const addPaymentButton = document.getElementById('payment-add-row');
+            if (addPaymentButton) {
+                addPaymentButton.disabled = rows.length >= 3;
+            }
         }
 
         function bindDiscountInputs() {
@@ -682,30 +722,90 @@
             const totals = calculateTotal();
             const total = totals.total;
             let paid = 0;
-            const inputs = paymentRows ? paymentRows.querySelectorAll('input[name="payment_amount"]') : [];
-            if (inputs.length === 1 && document.activeElement !== inputs[0]) {
-                const currentValue = parseNumber(inputs[0].value || '0');
-                if (currentValue === 0) {
-                    inputs[0].value = total.toFixed(2);
+            let remainingToAllocate = Math.max(total, 0);
+            const rows = paymentRows ? [...paymentRows.querySelectorAll('.payment-row')] : [];
+            const rowData = rows.map((row) => ({
+                row,
+                method: row.querySelector('input[name="payment_method"]')?.value || 'cash',
+            }));
+            const allocations = new Map();
+
+            // Cash is allocated first so a cash + card split works regardless of row order.
+            rowData.filter(({ method }) => method === 'cash').forEach(({ row }) => {
+                const receivedInput = row.querySelector('.payment-cash-received');
+                const amountInput = row.querySelector('input[name="payment_amount"]');
+                const receivedHidden = row.querySelector('input[name="payment_received"]');
+                const cashFields = row.querySelector('.payment-cash-fields');
+                const autoField = row.querySelector('.payment-auto-field');
+                const changeOutput = row.querySelector('[data-payment-change]');
+                if (!receivedInput || !amountInput) return;
+
+                if (receivedInput.dataset.touched !== 'true') {
+                    receivedInput.value = remainingToAllocate.toFixed(2);
                 }
-            }
-            inputs.forEach((input) => {
-                paid += parseNumber(input.value || '0');
+                const received = Math.max(parseNumber(receivedInput.value), 0);
+                const applied = Math.min(received, remainingToAllocate);
+                const change = Math.max(received - applied, 0);
+                allocations.set(row, applied);
+                remainingToAllocate = Math.max(remainingToAllocate - applied, 0);
+
+                cashFields?.classList.remove('is-hidden');
+                autoField?.classList.add('is-hidden');
+                receivedInput.disabled = false;
+                amountInput.value = applied.toFixed(2);
+                if (receivedHidden) receivedHidden.value = received.toFixed(2);
+                if (changeOutput) changeOutput.textContent = formatMoney(change);
             });
+
+            rowData.filter(({ method }) => method !== 'cash').forEach(({ row }) => {
+                const amountInput = row.querySelector('input[name="payment_amount"]');
+                const receivedHidden = row.querySelector('input[name="payment_received"]');
+                const cashFields = row.querySelector('.payment-cash-fields');
+                const receivedInput = row.querySelector('.payment-cash-received');
+                const autoField = row.querySelector('.payment-auto-field');
+                const autoAmount = row.querySelector('[data-payment-auto-amount]');
+                if (!amountInput) return;
+
+                const applied = remainingToAllocate;
+                allocations.set(row, applied);
+                remainingToAllocate = 0;
+                cashFields?.classList.add('is-hidden');
+                autoField?.classList.remove('is-hidden');
+                if (receivedInput) receivedInput.disabled = true;
+                if (receivedHidden) receivedHidden.value = '';
+                amountInput.value = applied.toFixed(2);
+                if (autoAmount) autoAmount.textContent = formatMoney(applied);
+            });
+
+            const removeButtons = paymentRows?.querySelectorAll('.payment-row-remove') || [];
+            removeButtons.forEach((button) => {
+                button.disabled = rows.length <= 1;
+            });
+            allocations.forEach((amount) => { paid += amount; });
             const remainingValue = total - paid;
-            const remaining = remainingValue.toFixed(2);
-            const paidText = paid.toFixed(2);
-            const totalText = total.toFixed(2);
-            const discountText = totals.discountAmount.toFixed(2);
-            const subtotalText = totals.subtotal.toFixed(2);
+            const remaining = formatMoney(remainingValue);
+            const totalText = formatMoney(total);
+            const discountText = formatMoney(totals.discountAmount);
+            const subtotalText = formatMoney(totals.subtotal);
+            const discountStatus = document.getElementById('discount-summary-status');
+            if (discountStatus) {
+                const discount = getDiscount();
+                const currency = discountStatus.dataset.currency || 'KGS';
+                let statusText = 'Не применяется';
+                if (totals.discountAmount > 0 && discount.type === 'percentage') {
+                    statusText = `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(discount.value)}%`;
+                } else if (totals.discountAmount > 0 && discount.type === 'fixed') {
+                    statusText = `${formatMoney(totals.discountAmount)} ${currency}`;
+                }
+                discountStatus.textContent = statusText;
+            }
             const isAmountValid = Math.abs(remainingValue) < 0.005 && total > 0;
             const canSubmit = hasCashdesk && hasItems && isAmountValid;
 
             setText(['subtotal-value', 'subtotal-value-modal'], subtotalText);
             setText(['discount-amount', 'discount-amount-modal'], discountText);
             setText(['total-value', 'total-value-modal'], totalText);
-            setText(['paid-value', 'paid-value-modal'], paidText);
-            setText(['remaining-value', 'remaining-value-modal', 'payment-remaining', 'payment-remaining-inline'], remaining);
+            setText(['remaining-value', 'payment-remaining', 'payment-remaining-inline'], remaining);
 
             if (checkoutButton) {
                 checkoutButton.disabled = !canSubmit;
@@ -715,11 +815,13 @@
             }
             if (paymentHint) {
                 if (!hasCashdesk) {
+                    paymentHint.classList.remove('is-hidden');
                     paymentHint.textContent = 'Откройте кассу, чтобы провести продажу.';
                 } else if (!hasItems) {
+                    paymentHint.classList.remove('is-hidden');
                     paymentHint.textContent = 'Добавьте товары в корзину, затем переходите к оплате.';
                 } else {
-                    paymentHint.textContent = 'Нажмите «К оплате» и завершите расчет в окне оплаты.';
+                    paymentHint.classList.add('is-hidden');
                 }
             }
         }
@@ -729,7 +831,22 @@
             if (!template || !paymentRows) {
                 return;
             }
+            const usedMethods = new Set(
+                [...paymentRows.querySelectorAll('input[name="payment_method"]')].map((input) => input.value),
+            );
+            const nextMethod = ['cash', 'card', 'online'].find((method) => !usedMethods.has(method));
+            if (!nextMethod) {
+                return;
+            }
             const clone = template.content.cloneNode(true);
+            const newRow = clone.querySelector('.payment-row');
+            const newMethodInput = newRow?.querySelector('input[name="payment_method"]');
+            if (newMethodInput) {
+                newMethodInput.value = nextMethod;
+            }
+            newRow?.querySelectorAll('.payment-method-chooser input[type="radio"]').forEach((radio) => {
+                radio.checked = radio.value === nextMethod;
+            });
             paymentRows.appendChild(clone);
             bindPaymentMethodInputs();
             bindPaymentInputs();
@@ -756,6 +873,19 @@
         });
 
         document.addEventListener('keydown', (event) => {
+            if (event.key === 'Tab' && paymentModal && !paymentModal.classList.contains('is-hidden')) {
+                const focusable = [...paymentModal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+                    .filter((element) => element.getClientRects().length > 0);
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                if (first && last && event.shiftKey && document.activeElement === first) {
+                    event.preventDefault();
+                    last.focus();
+                } else if (first && last && !event.shiftKey && document.activeElement === last) {
+                    event.preventDefault();
+                    first.focus();
+                }
+            }
             if (event.key === 'F8') {
                 event.preventDefault();
                 openPaymentModal();
@@ -793,6 +923,7 @@
         const updateUrl = table.dataset.updateUrl;
         const tbody = table.querySelector('tbody');
         const pending = new Set();
+        const currencyCode = paymentTotal.dataset.currency || 'KGS';
 
         function escapeHtml(value) {
             return String(value)
@@ -801,6 +932,21 @@
                 .replaceAll('>', '&gt;')
                 .replaceAll('"', '&quot;')
                 .replaceAll("'", '&#39;');
+        }
+
+        const moneyFormatter = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        function formatMoney(value) {
+            const normalized = String(value ?? '').replace(/\s/g, '').replace(/[A-Za-zА-Яа-я]/g, '').replace(',', '.');
+            const amount = Number(normalized);
+            return moneyFormatter.format(Number.isFinite(amount) ? amount : 0);
+        }
+
+        function localizeCartMoney() {
+            tbody.querySelectorAll('tr[data-cart-item] td:nth-child(2), tr[data-cart-item] td:nth-child(4)').forEach((cell) => {
+                const rawAmount = cell.textContent.replace(currencyCode, '').trim();
+                cell.textContent = `${formatMoney(rawAmount)} ${currencyCode}`;
+            });
         }
 
         function showError(message) {
@@ -833,7 +979,7 @@
                 return;
             }
             if (!items.length) {
-                tbody.innerHTML = '<tr><td colspan="8">Корзина пуста</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="6"><div class="pos-empty-state"><strong>Корзина пока пуста</strong><span>Отсканируйте штрихкод или найдите товар по названию.</span></div></td></tr>';
             } else {
                 const rows = items.map((item) => {
                     const available = parseInt(item.available, 10);
@@ -845,35 +991,44 @@
                     }
                     return `
                         <tr data-cart-item="1">
-                            <td>${escapeHtml(item.product)}</td>
-                            <td>${escapeHtml(item.color)}</td>
-                            <td>${escapeHtml(item.size)}</td>
-                            <td>${escapeHtml(item.price)}</td>
+                            <td class="pos-product-cell"><strong>${escapeHtml(item.product)}</strong><div class="help-text">${[item.color, item.print ? `Принт: ${item.print}` : "", item.size].filter(Boolean).map(escapeHtml).join(" · ")}</div></td>
+                            <td>${formatMoney(item.price)} ${escapeHtml(currencyCode)}</td>
                             <td>
                                 <div class="inline cart-qty">
-                                    <button class="btn btn-secondary btn-xs" type="button" data-cart-action="decrease" data-barcode="${escapeHtml(item.barcode)}">-</button>
-                                    <input class="cart-qty-input" type="number" min="1" step="1" value="${item.qty}" data-last="${item.qty}" data-barcode="${escapeHtml(item.barcode)}" />
-                                    <button class="btn btn-secondary btn-xs" type="button" data-cart-action="increase" data-barcode="${escapeHtml(item.barcode)}">+</button>
+                                    <button class="btn btn-secondary btn-xs" type="button" aria-label="Уменьшить количество: ${escapeHtml(item.product)}" data-cart-action="decrease" data-barcode="${escapeHtml(item.barcode)}">−</button>
+                                    <input class="cart-qty-input" type="number" min="1" step="1" inputmode="numeric" aria-label="Количество: ${escapeHtml(item.product)}" value="${item.qty}" data-last="${item.qty}" data-barcode="${escapeHtml(item.barcode)}" />
+                                    <button class="btn btn-secondary btn-xs" type="button" aria-label="Увеличить количество: ${escapeHtml(item.product)}" data-cart-action="increase" data-barcode="${escapeHtml(item.barcode)}">+</button>
                                 </div>
                             </td>
-                            <td>${escapeHtml(item.line_total)}</td>
+                            <td>${formatMoney(item.line_total)} ${escapeHtml(currencyCode)}</td>
                             <td>
                                 ${badge}
-                                <div class="help-text">На складе: ${item.in_stock}</div>
+                                <div class="help-text">на складе: ${item.in_stock}</div>
                             </td>
-                            <td>
-                                <button class="btn btn-secondary btn-xs" type="button" data-cart-action="remove" data-barcode="${escapeHtml(item.barcode)}">Удалить</button>
-                            </td>
+                            <td><button class="btn btn-secondary btn-xs pos-remove-button" type="button" aria-label="Удалить ${escapeHtml(item.product)} из корзины" data-cart-action="remove" data-barcode="${escapeHtml(item.barcode)}">Удалить</button></td>
                         </tr>
                     `;
                 }).join('');
                 tbody.innerHTML = rows;
             }
-            subtotalEl.textContent = subtotal;
+            subtotalEl.textContent = formatMoney(subtotal);
             paymentTotal.dataset.subtotal = subtotal;
             const cartLinesCountEl = document.getElementById('cart-lines-count');
             if (cartLinesCountEl) {
                 cartLinesCountEl.textContent = String(items.length);
+            }
+            const cartLiveStatus = document.getElementById('cart-live-status');
+            if (cartLiveStatus) {
+                const countRemainder = items.length % 100;
+                const countLastDigit = items.length % 10;
+                const countLabel = countLastDigit === 1 && countRemainder !== 11
+                    ? 'позиция'
+                    : countLastDigit >= 2 && countLastDigit <= 4 && (countRemainder < 12 || countRemainder > 14)
+                        ? 'позиции'
+                        : 'позиций';
+                cartLiveStatus.textContent = items.length
+                    ? `В корзине ${items.length} ${countLabel}. Итого ${formatMoney(subtotal)} ${currencyCode}.`
+                    : 'Корзина пуста.';
             }
             if (typeof window.updateCheckoutLauncher === 'function') {
                 window.updateCheckoutLauncher(items.length);
@@ -882,6 +1037,13 @@
                 window.updatePaymentState();
             }
             bindCartControls();
+        }
+
+        function updateCheckoutKey(key) {
+            const keyInput = document.querySelector('#payment-form input[name="idempotency_key"]');
+            if (keyInput && key) {
+                keyInput.value = key;
+            }
         }
 
         function sendUpdate(payload) {
@@ -913,6 +1075,7 @@
                         }
                         return;
                     }
+                    updateCheckoutKey(data.checkout_idempotency_key);
                     renderCart(data.cart.items || [], data.cart.subtotal || '0');
                 })
                 .catch(() => {
@@ -938,6 +1101,7 @@
                         showError(data.error || 'Не удалось обновить корзину.');
                         return;
                     }
+                    updateCheckoutKey(data.checkout_idempotency_key);
                     renderCart(data.cart.items || [], data.cart.subtotal || '0');
                 })
                 .catch(() => {
@@ -1001,6 +1165,7 @@
             });
         }
 
+        localizeCartMoney();
         bindCartControls();
     })();
 </script>

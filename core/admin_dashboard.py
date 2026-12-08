@@ -39,7 +39,9 @@ def dashboard_callback(request, context):
     low_stock_qs = ProductVariant.objects.filter(is_active=True, on_hand_qty__lte=low_stock_threshold)
     low_stock_count = low_stock_qs.count()
     low_stock_items = list(
-        low_stock_qs.select_related("store", "product", "color", "size").order_by("on_hand_qty", "product__name")[:8]
+        low_stock_qs.select_related("store", "product", "color", "print_pattern", "size")
+        .prefetch_related("additional_colors")
+        .order_by("on_hand_qty", "product__name")[:8]
     )
     today_transfers = Transfer.objects.filter(created_at__date=today).count()
     today_writeoffs = WriteOff.objects.filter(created_at__date=today).count()
@@ -100,6 +102,14 @@ def dashboard_callback(request, context):
         writeoff_url = reverse("warehouse:store_select")
 
     quick_actions = []
+    if user_has_any_business_permission(request.user, ["employees.manage"]):
+        quick_actions.append(
+            {"title": "Добавить кассира", "url": reverse("admin:accounts_employeeprofile_add"), "icon": "person_add"}
+        )
+    if user_has_any_business_permission(request.user, ["roles.manage"]):
+        quick_actions.append(
+            {"title": "Роли и возможности", "url": reverse("admin:accounts_role_changelist"), "icon": "admin_panel_settings"}
+        )
     if request.user.has_perm("catalog.add_product"):
         quick_actions.append({"title": "Добавить товар", "url": reverse("admin:catalog_product_add"), "icon": "inventory_2"})
     if request.user.has_perm("purchasing.add_incomingshipment"):

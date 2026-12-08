@@ -70,7 +70,8 @@ def home(request):
         )
         low_stock_count = low_stock_base.count()
         low_stock_items = list(
-            low_stock_base.select_related("product", "color", "size", "store")
+            low_stock_base.select_related("product", "color", "print_pattern", "size", "store")
+            .prefetch_related("additional_colors")
             .order_by("on_hand_qty", "product__name")[:low_stock_limit]
         )
 

@@ -12,12 +12,15 @@ from accounts.services import (
     can_assign_roles,
     create_employee_profile,
     create_user_account,
+    clear_employee_cashier_pin,
     require_permission,
+    set_employee_cashier_pin,
     set_employee_stores,
     set_user_password,
     set_user_roles,
     update_employee_profile,
     update_user_account,
+    validate_cashier_pin,
     user_has_permission,
 )
 from core.models import Business, Store
@@ -32,6 +35,12 @@ class EmployeeCreateForm(forms.Form):
     last_name = forms.CharField(max_length=150, required=False)
     password = forms.CharField(widget=forms.PasswordInput)
     password_confirm = forms.CharField(widget=forms.PasswordInput)
+    cashier_pin = forms.CharField(
+        required=False,
+        label="PIN кассира",
+        widget=forms.PasswordInput(attrs={"inputmode": "numeric", "autocomplete": "new-password", "maxlength": "8"}),
+        help_text="От 4 до 8 цифр. Без PIN сотрудник не появится в списке открытия смены.",
+    )
     is_active = forms.BooleanField(required=False, initial=True)
     default_store = forms.ModelChoiceField(queryset=Store.objects.none(), required=False)
     roles = forms.ModelMultipleChoiceField(queryset=Role.objects.none(), required=False)
@@ -60,6 +69,7 @@ class EmployeeCreateForm(forms.Form):
         cleaned = super().clean()
         if cleaned.get("password") != cleaned.get("password_confirm"):
             self.add_error("password_confirm", "Passwords do not match")
+        _validate_cashier_pin_field(self, cleaned)
         if cleaned.get("username") and get_user_model().objects.filter(username=cleaned["username"]).exists():
             self.add_error("username", "Username already exists")
         _validate_employee_form(self, cleaned)
@@ -72,6 +82,13 @@ class EmployeeUpdateForm(forms.Form):
     last_name = forms.CharField(max_length=150, required=False)
     password = forms.CharField(widget=forms.PasswordInput, required=False)
     password_confirm = forms.CharField(widget=forms.PasswordInput, required=False)
+    cashier_pin = forms.CharField(
+        required=False,
+        label="Новый PIN кассира",
+        widget=forms.PasswordInput(attrs={"inputmode": "numeric", "autocomplete": "new-password", "maxlength": "8"}),
+        help_text="Оставьте пустым, чтобы не менять PIN. От 4 до 8 цифр.",
+    )
+    remove_cashier_pin = forms.BooleanField(required=False, label="Удалить PIN кассира")
     is_active = forms.BooleanField(required=False)
     default_store = forms.ModelChoiceField(queryset=Store.objects.none(), required=False)
     roles = forms.ModelMultipleChoiceField(queryset=Role.objects.none(), required=False)
@@ -101,6 +118,7 @@ class EmployeeUpdateForm(forms.Form):
         if password or confirm:
             if password != confirm:
                 self.add_error("password_confirm", "Passwords do not match")
+        _validate_cashier_pin_field(self, cleaned)
         _validate_employee_form(self, cleaned)
         return cleaned
 
@@ -122,6 +140,17 @@ def _validate_employee_form(form, cleaned):
             validate_password(cleaned["password"], candidate)
         except ValidationError as exc:
             form.add_error("password", exc)
+
+
+def _validate_cashier_pin_field(form, cleaned):
+    pin = cleaned.get("cashier_pin")
+    if pin:
+        try:
+            validate_cashier_pin(pin)
+        except ValueError as exc:
+            form.add_error("cashier_pin", str(exc))
+    if cleaned.get("remove_cashier_pin") and pin:
+        form.add_error("cashier_pin", "Укажите новый PIN или выберите удаление, но не оба действия.")
 
 
 def _manageable_businesses(user):
@@ -217,6 +246,12 @@ def employee_create(request):
             is_active=form.cleaned_data.get("is_active", True),
             actor=request.user,
         )
+        if form.cleaned_data.get("cashier_pin"):
+            set_employee_cashier_pin(
+                profile=profile,
+                pin=form.cleaned_data["cashier_pin"],
+                actor=request.user,
+            )
         if getattr(request.user, "is_superuser", False) or can_assign_roles(request.user, business):
             set_user_roles(user=user, business=business, roles=form.cleaned_data.get("roles", []), actor=request.user)
         set_employee_stores(profile=profile, stores=form.cleaned_data.get("stores", []), actor=request.user)
@@ -253,6 +288,11 @@ def employee_edit(request, profile_id):
         user=profile.user,
         allow_role_assignment=can_set_roles,
     )
+    form.fields["cashier_pin"].help_text = (
+        "PIN уже настроен. Оставьте поле пустым, чтобы его сохранить; введите новый для смены."
+        if profile.cashier_pin_hash
+        else "PIN не настроен. Введите от 4 до 8 цифр, чтобы сотрудник появился в списке открытия смены."
+    )
 
     if request.method == "POST" and form.is_valid():
         update_user_account(
@@ -273,6 +313,14 @@ def employee_edit(request, profile_id):
             is_active=form.cleaned_data.get("is_active"),
             actor=request.user,
         )
+        if form.cleaned_data.get("cashier_pin"):
+            set_employee_cashier_pin(
+                profile=profile,
+                pin=form.cleaned_data["cashier_pin"],
+                actor=request.user,
+            )
+        elif form.cleaned_data.get("remove_cashier_pin"):
+            clear_employee_cashier_pin(profile=profile, actor=request.user)
         if can_set_roles:
             set_user_roles(
                 user=profile.user,

@@ -20,3 +20,133 @@
 @media(max-width:560px){.content{padding:16px}.card{padding:18px;border-radius:12px}.two,.three,.four,.five,.six,.pos-ops-grid{grid-template-columns:1fr}.card-header{flex-wrap:wrap;gap:12px}.page-title{font-size:23px}.topbar{padding:16px}.home-kpi-grid{grid-template-columns:1fr}.home-kpi{padding:18px 20px}.stat-value{font-size:27px}.home-row,.reports-row,.warehouse-row,.catalog-row,.administration-row{padding:18px}.home-row-action,.reports-row-action,.warehouse-row-action,.catalog-row-action,.administration-row-action{font-size:10px}.payment-row,.refund-payment-row{grid-template-columns:minmax(0,1fr) auto}.payment-method-field{grid-column:1/-1}.modal{padding:10px}.modal-dialog{max-height:calc(100dvh - 20px)}.pos-section{padding:12px}.pos-search-field{min-width:100%;flex-basis:100%}.pos-search-actions{flex:1}.auth-shell{display:flex;flex-direction:column}.auth-intro{padding:24px}.auth-intro-copy{padding:30px 0 10px}.auth-intro h2{font-size:32px;margin:12px 0}.auth-intro-copy p,.auth-features,.auth-intro-footer{display:none}.auth-intro .brand-mark{width:35px;height:35px;font-size:18px}.auth-intro .brand{font-size:21px}.auth-panel{padding:32px 24px;flex:1;justify-content:flex-start}.auth-title{font-size:29px}.purchase-kpis{grid-template-columns:1fr}.heatmap{gap:4px}.heat-cell{padding:7px}.pagination{align-items:flex-start}.form-inline{width:100%}.topbar .form-inline{width:auto}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media print{html{color-scheme:light!important;--text:#111;--text-muted:#444;--surface:#fff;--bg:#fff;--border:#ddd}.app{display:block}.app .sidebar,.app .topbar,.app .btn,.app .pagination,.skip-link,.modal{display:none!important}.app .content{padding:0;max-width:none}.app .card{box-shadow:none;break-inside:avoid}.app .table-wrap{overflow:visible}.page.is-hidden{display:block!important}}
+
+/* POS: keep checkout visible beside the cart on normal cashier workstations. */
+.content:has(.pos-layout){container-type:inline-size}
+.pos-layout{grid-template-columns:minmax(0,1fr) minmax(260px,300px);gap:16px}
+.pos-main{gap:16px}
+.pos-side{top:16px;gap:12px}
+.pos-card{padding:18px}
+.pos-search-card .card-header{margin-bottom:14px}
+.pos-search{gap:10px}
+.pos-search-form{flex:1 1 280px;min-width:0}
+.pos-search-field{width:100%;min-width:0}
+.pos-search-actions{align-items:flex-end;align-self:flex-start;margin-top:25px}
+.pos-shortcuts{gap:6px;margin-top:12px}
+.pos-shortcuts .badge{gap:6px;padding:5px 8px}
+.pos-shortcuts kbd{font:inherit;font-weight:750;color:var(--text)}
+.pos-cart-card{min-width:0}
+.pos-cart-card .card-header{align-items:center;margin-bottom:14px}
+.pos-cart-header-actions{align-items:center;gap:8px;margin:0}
+.pos-cart-count{flex-shrink:0;background:var(--accent-soft);color:var(--primary)}
+.pos-table-wrap{border:0;border-radius:0;box-shadow:none}
+.pos-table-wrap .table{min-width:600px}
+.pos-table-wrap .table th{padding:10px 12px}
+.pos-table-wrap .table td{padding:11px 12px}
+.pos-product-cell{min-width:170px}
+.pos-product-cell strong{display:block;font-size:12px}
+.pos-empty-state{display:grid;gap:5px;justify-items:center;padding:22px 14px;color:var(--text-muted)}
+.pos-empty-state strong{color:var(--text);font-size:13px}
+.pos-summary{gap:9px;padding:16px}
+.pos-summary>div{display:flex;justify-content:space-between;gap:12px}
+.pos-summary>strong{display:flex;justify-content:space-between;gap:8px;font-size:21px;padding:10px 0}
+.pos-total-amount{white-space:nowrap}
+.pos-payment-card>.card-header{display:grid;gap:12px;margin-bottom:14px}
+.pos-payment-card .card-actions,.pos-payment-card .btn{width:100%}
+.pos-payment-meta{margin:12px 0}
+.pos-payment-meta strong{color:var(--text)}
+.pos-payment-card .help-text{line-height:1.45}
+.pos-payment-card #payment-open-hint{margin:12px 0 0}
+.pos-cart-card .table td:nth-child(2),.pos-cart-card .table td:nth-child(4){font-variant-numeric:tabular-nums;white-space:nowrap}
+.pos-cart-card .cart-qty{gap:4px}
+.pos-cart-card .cart-qty .btn-xs{width:34px;padding:5px}
+.pos-cart-card .pos-remove-button{padding-inline:9px}
+.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.pos-payment-dialog .card-header{align-items:center}
+.pos-payment-dialog .card-header h3{margin-bottom:4px}
+.pos-payment-dialog .payment-row .field:last-child>label{visibility:hidden}
+.pos-search-card{position:relative;z-index:4}
+.pos-search-field{position:relative}
+.lookup-results{position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:50;max-height:min(360px,50vh);overflow-x:hidden;overflow-y:auto;margin-top:0;padding:4px}
+.lookup-options{display:grid;gap:4px}
+.lookup-results .lookup-option{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"main action" "stock action";align-items:center;gap:5px 12px;width:100%;padding:11px;text-align:left;border:0;border-bottom:1px solid var(--border);border-radius:8px}
+.lookup-option-main{grid-area:main;display:grid;gap:3px;min-width:0}
+.lookup-option-main strong{font-size:12px;line-height:1.35}
+.lookup-option-main .help-text{overflow-wrap:anywhere}
+.lookup-option>.badge{grid-area:stock;justify-self:start}
+.lookup-option-action{grid-area:action;font-size:11px;font-weight:700;color:var(--primary);white-space:nowrap}
+.lookup-results .lookup-option:hover,.lookup-results .lookup-option:focus-visible{background:var(--accent-soft)}
+@container(max-width:900px){.pos-table-wrap{overflow:visible}.pos-table-wrap .table{display:block;min-width:0}.pos-table-wrap .table thead{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.pos-table-wrap .table tbody{display:grid;gap:8px}.pos-table-wrap .table tbody tr[data-cart-item]{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 12px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}.pos-table-wrap .table tbody tr[data-cart-item]:hover{background:var(--surface)}.pos-table-wrap .table tbody tr[data-cart-item] td{display:block;min-width:0;padding:0;border:0}.pos-table-wrap .table tbody tr[data-cart-item] td:nth-child(1){grid-column:1;grid-row:1}.pos-table-wrap .table tbody tr[data-cart-item] td:nth-child(2){grid-column:1;grid-row:2;font-size:11px;color:var(--text-muted)}.pos-table-wrap .table tbody tr[data-cart-item] td:nth-child(2):before{content:"Цена · ";color:var(--text-muted)}.pos-table-wrap .table tbody tr[data-cart-item] td:nth-child(3){grid-column:2;grid-row:1/span 2;align-self:center}.pos-table-wrap .table tbody tr[data-cart-item] td:nth-child(4){grid-column:1;grid-row:3;font-size:15px;font-weight:750;color:var(--text)}.pos-table-wrap .table tbody tr[data-cart-item] td:nth-child(4):before{content:"Сумма · ";font-size:10px;font-weight:500;color:var(--text-muted)}.pos-table-wrap .table tbody tr[data-cart-item] td:nth-child(5){grid-column:2;grid-row:3;justify-self:end;text-align:right}.pos-table-wrap .table tbody tr[data-cart-item] td:nth-child(6){grid-column:2;grid-row:4;justify-self:end}.pos-table-wrap .table tbody tr:not([data-cart-item]){display:block}.pos-table-wrap .table tbody tr:not([data-cart-item]) td{display:block;border:0}.pos-table-wrap .cart-qty{justify-content:flex-end}}
+@media(max-width:1200px){.pos-layout{grid-template-columns:minmax(0,1fr) 270px;gap:14px}.pos-side{position:sticky;top:14px}.pos-payment-card>.card-header{display:grid}.pos-payment-card .card-actions,.pos-payment-card .btn{width:100%}}
+@container(max-width:640px){.pos-layout{grid-template-columns:minmax(0,1fr)}.pos-main{display:contents}.pos-search-card{grid-row:1}.pos-cart-card{grid-row:2}.pos-side{grid-row:3;position:sticky;top:auto;bottom:8px;z-index:20}.pos-operations-card{grid-row:4}.pos-payment-card{box-shadow:var(--shadow-md)}.pos-payment-card>.card-header{grid-template-columns:minmax(0,1fr) minmax(180px,auto);align-items:center}.pos-payment-card>.card-header .help-text,.pos-payment-meta,.pos-payment-card #payment-open-hint{margin:0}.pos-payment-card>.card-header .help-text{display:none}.pos-payment-card .card-actions,.pos-payment-card .btn{width:auto}.pos-payment-card .pos-summary>div{display:none}.pos-payment-card #payment-open-hint{margin-top:9px}}
+@media(max-width:560px){.pos-search{align-items:stretch}.pos-search-form{min-width:100%;flex-basis:100%}.pos-search-actions{flex:1;align-self:stretch;margin-top:0}.pos-search-actions .btn{flex:1}.pos-shortcuts{gap:5px}.pos-shortcuts .badge{font-size:9px}.pos-payment-card>.card-header{grid-template-columns:minmax(0,1fr)}.pos-payment-card .card-actions,.pos-payment-card .btn{width:100%}.pos-summary{padding:12px}.pos-summary>strong{font-size:19px}.pos-payment-dialog .payment-row .field:last-child{grid-column:2}.pos-payment-dialog .payment-row .field:last-child>label{display:none}}
+
+/* POS tender: only cash needs a received amount; other methods pay the remaining balance. */
+.pos-payment-dialog .payment-row{grid-template-columns:minmax(0,1.35fr) minmax(220px,1fr) auto;align-items:stretch}
+.pos-payment-dialog .payment-settlement-fields{display:grid;grid-template-columns:minmax(110px,1fr) minmax(100px,.9fr);align-items:end;gap:8px;min-width:0}
+.pos-payment-dialog .payment-cash-fields .field{margin:0;min-width:0}
+.pos-payment-dialog .payment-cash-received{width:100%;min-width:0}
+.pos-payment-dialog .payment-change,.pos-payment-dialog .payment-auto-field{min-height:46px;padding:8px 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface-alt);display:grid;align-content:center;gap:3px;color:var(--text-muted);font-size:11px}
+.pos-payment-dialog .payment-change strong,.pos-payment-dialog .payment-auto-field strong{font-size:13px;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pos-payment-dialog .payment-auto-field{display:flex;align-items:center;justify-content:space-between;gap:10px;height:100%}
+.pos-payment-dialog .payment-row-remove{height:46px;align-self:end}
+.pos-payment-dialog .payment-row-remove:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:560px){.pos-payment-dialog .payment-row{grid-template-columns:minmax(0,1fr) auto}.pos-payment-dialog .payment-row .payment-method-field{grid-column:1/-1}.pos-payment-dialog .payment-settlement-fields{grid-template-columns:minmax(0,1fr) minmax(95px,.85fr)}.pos-payment-dialog .payment-row-remove{grid-column:2;align-self:end}.pos-payment-dialog .payment-auto-field{grid-column:1}}
+
+/* POS discount settings stay out of the way until the cashier needs them. */
+.pos-payment-dialog .pos-discount-disclosure{padding:0;overflow:hidden}
+.pos-payment-dialog .pos-discount-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 16px;cursor:pointer;list-style:none}
+.pos-payment-dialog .pos-discount-summary::-webkit-details-marker{display:none}
+.pos-payment-dialog .pos-discount-summary::after{content:"+";display:grid;place-items:center;width:26px;height:26px;border:1px solid var(--border);border-radius:7px;color:var(--primary);font-size:17px;line-height:1}
+.pos-payment-dialog .pos-discount-summary-copy{display:grid;gap:3px}
+.pos-payment-dialog .pos-discount-summary-copy strong{font-size:13px;color:var(--text)}
+.pos-payment-dialog .pos-discount-summary-copy small{font-size:11px;color:var(--text-muted)}
+.pos-payment-dialog .pos-discount-disclosure[open] .pos-discount-summary{border-bottom:1px solid var(--border)}
+.pos-payment-dialog .pos-discount-disclosure[open] .pos-discount-summary::after{content:"−"}
+.pos-payment-dialog .payment-discount{margin:0;padding:16px}
+
+/* Price-tag search results need their own anchor; keep the dropdown over the form. */
+.price-tag-search-field{position:relative;z-index:6}
+.price-tag-qty-grid{grid-template-columns:minmax(0,1fr)}
+.price-tag-table-wrap{min-width:0}
+.price-tag-search-field .lookup-results{top:calc(100% + 4px);left:0;right:0;max-height:min(360px,50vh)}
+.lookup-results .lookup-option:disabled{cursor:not-allowed;opacity:.62}
+@media(max-width:560px){.price-tag-search-field .lookup-results{max-height:min(320px,45vh)}}
+
+/* Keep the price-tag editor usable without scrolling its title and save actions away. */
+.label-settings-dialog{width:min(1080px,100%);max-height:min(900px,calc(100dvh - 48px));overflow:hidden;display:flex}
+.label-settings-dialog>.card{display:flex;flex:1;flex-direction:column;min-height:0;max-height:100%;padding:0;overflow:hidden}
+.label-settings-dialog>.card>.card-header{flex-shrink:0;align-items:center;margin:0;padding:20px 24px;border-bottom:1px solid var(--border);background:var(--surface)}
+.label-settings-layout{grid-template-columns:minmax(0,1fr) minmax(300px,360px);gap:20px;padding:20px 24px 16px;min-height:0;overflow:auto;overscroll-behavior:contain;align-items:start}
+.label-settings-form{min-width:0}
+.label-settings-form>.form{gap:14px}
+.label-settings-form .settings-section{padding:16px}
+.label-settings-preview{top:0;min-width:0}
+.label-preview-card{padding:18px}
+.settings-actions{position:sticky;bottom:-16px;z-index:3;margin-top:0;padding:12px 0 16px;border-top:1px solid var(--border);background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(10px)}
+@media(max-width:900px){.label-settings-dialog{max-height:calc(100dvh - 32px)}.label-settings-layout{grid-template-columns:minmax(0,1fr);gap:16px}.label-settings-preview{position:static;grid-row:1}.label-settings-form{grid-row:2}}
+@media(max-width:560px){.label-settings-dialog{max-height:calc(100dvh - 20px)}.label-settings-dialog>.card>.card-header{padding:16px}.label-settings-layout{gap:14px;padding:16px}.settings-actions{bottom:-16px;gap:8px}.settings-actions>.btn{flex:1 1 calc(50% - 8px);padding-inline:10px}}
+
+/* One physical-size label component is shared by the editor preview and print sheet. */
+.price-tag-label{--text:#182b35;--text-muted:#63727c;--border:#dfe5e3;box-sizing:border-box;width:var(--label-width);height:var(--label-height);padding:var(--label-padding-fit,var(--label-padding));display:flex;flex-direction:column;gap:var(--content-gap-fit,var(--content-gap));overflow:hidden;border:1px solid var(--border);background:#fff;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;break-inside:avoid;page-break-inside:avoid}
+.price-tag-label [hidden]{display:none!important}
+.price-tag-label__store{flex:0 0 auto;overflow:hidden;color:var(--text-muted);font-size:var(--font-store-fit,var(--font-store));letter-spacing:.08em;text-overflow:ellipsis;text-transform:uppercase;white-space:nowrap}
+.price-tag-label__name{flex:0 0 auto;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:var(--font-name-fit,var(--font-name));font-weight:700;line-height:1.1;overflow-wrap:anywhere}
+.price-tag-label__variant{flex:0 0 auto;overflow:hidden;color:var(--text-muted);font-size:var(--font-variant-fit,var(--font-variant));text-overflow:ellipsis;white-space:nowrap}
+.price-tag-label__barcode{flex:0 0 var(--barcode-height);width:100%;height:var(--barcode-height);display:flex;align-items:center;justify-content:center}
+.price-tag-label__barcode-image{display:block;flex:none;width:var(--barcode-width);height:var(--barcode-height);max-width:100%;object-fit:contain;margin:0 auto}
+.price-tag-label__barcode-text{flex:0 0 auto;overflow:hidden;font-size:var(--font-barcode-fit,var(--font-barcode));letter-spacing:.12em;text-align:center;white-space:nowrap}
+.price-tag-label__price-line{flex:0 0 auto;display:inline-flex;align-items:baseline;justify-content:center;gap:var(--price-gap-fit,4px);margin-top:auto}
+.price-tag-label__price{font-size:var(--font-price-fit,var(--font-price));font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.price-tag-label__currency{color:var(--text-muted);font-size:var(--font-currency-fit,var(--font-currency));text-transform:uppercase;white-space:nowrap}
+.price-tag-preview-stage{height:min(380px,44dvh);min-height:230px;display:grid;place-items:center;overflow:hidden;border:1px solid var(--border);border-radius:10px;background:#fff}
+.price-tag-preview-viewport{position:relative;flex:none;overflow:hidden}
+.price-tag-preview-scale{position:absolute;top:0;left:0;width:var(--label-width);height:var(--label-height);transform:scale(var(--preview-scale,1));transform-origin:top left}
+.price-tag-preview-scale .price-tag-label{max-width:none}
+.label-preview-empty{max-width:280px;padding:18px;text-align:center;color:var(--text-muted);font-size:12px;line-height:1.6}
+@media(max-width:900px){.price-tag-preview-stage{height:270px;min-height:220px}}
+@media(max-width:560px){.price-tag-preview-stage{height:240px;min-height:200px}}
+.auth-password-login{width:100%;max-width:420px;margin-top:24px;border-top:1px solid var(--border);padding-top:18px}.auth-password-login summary{cursor:pointer;color:var(--text-muted);font-size:13px;font-weight:700}.auth-password-login>.help-text{margin:14px 0 20px}.auth-password-login .form{margin-top:18px}
+
+@container(max-width:640px){.pos-payment-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px}.pos-payment-card>.card-header{display:contents}.pos-payment-card>.card-header>div:first-child{display:none}.pos-payment-card>.card-header>.card-actions{grid-column:2;grid-row:1;margin:0;width:auto}.pos-payment-card>.card-header>.card-actions .btn{width:auto;min-width:130px}.pos-payment-card .pos-summary{grid-column:1;grid-row:1;padding:0;background:transparent}.pos-payment-card .pos-summary>strong{padding:0;border:0;font-size:16px}.pos-payment-card #payment-open-hint{grid-column:1/-1;margin:0}}
+@media(max-width:560px){.pos-payment-card>.card-header{grid-template-columns:minmax(0,1fr) auto}.pos-payment-card .card-actions,.pos-payment-card .btn{width:auto}.pos-payment-card>.card-header>.card-actions .btn{min-width:120px;padding-inline:12px}.pos-payment-card .pos-summary>strong{font-size:14px}}

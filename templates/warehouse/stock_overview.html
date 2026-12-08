@@ -31,7 +31,7 @@
 
 <div class="card">
     <div class="help-text mb-8">Низкий остаток: {{ low_stock_threshold }} шт. и меньше.</div>
-    <form method="post" action="{% url 'catalog:price_tags_bulk' store.id %}" class="form" target="_blank">
+    <form method="post" action="{% url 'catalog:price_tags_bulk' store.id %}" class="form" id="stock-price-tags-form" target="_blank">
         {% csrf_token %}
         <input type="hidden" name="return_url" value="{{ request.get_full_path }}" />
         <table class="table">
@@ -40,7 +40,8 @@
                     <th><input type="checkbox" id="stock-select-all" {% if not can_print_labels %}disabled{% endif %} aria-label="Выбрать все" /></th>
                     <th>Магазин</th>
                     <th>Товар</th>
-                    <th>Цвет</th>
+                    <th>Цвета</th>
+                    <th>Принт</th>
                     <th>Размер</th>
                     <th>Штрихкод</th>
                     <th>Остаток</th>
@@ -58,7 +59,8 @@
                         </td>
                         <td>{{ row.variant.store.name }}</td>
                         <td>{{ row.variant.product.name }}</td>
-                        <td>{{ row.variant.color.name }}</td>
+                        <td>{{ row.variant.color_label }}</td>
+                        <td>{{ row.variant.print_label|default:"—" }}</td>
                         <td>{{ row.variant.size.name }}</td>
                         <td>{{ row.barcode_display }}</td>
                         <td>
@@ -79,14 +81,17 @@
                         </td>
                     </tr>
                 {% empty %}
-                    <tr><td colspan="8">Нет данных по остаткам.</td></tr>
+                    <tr><td colspan="9">Нет данных по остаткам.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
         {% if can_print_labels %}
-            <div class="help-text">Печать ценников доступна только для товаров текущего выбранного магазина.</div>
+            <div class="help-text">Выберите товары с остатком из текущего магазина. Предпросмотр откроется в новой вкладке.</div>
+            <div class="help-text text-danger" id="stock-price-tags-error" role="alert" aria-live="polite" tabindex="-1" hidden>
+                Отметьте хотя бы один товар с остатком из текущего магазина.
+            </div>
             <div class="card-actions mt-12">
-                <button class="btn" type="submit">Печатать ценники</button>
+                <button class="btn" type="submit">Открыть предпросмотр</button>
             </div>
         {% endif %}
     </form>
@@ -96,13 +101,36 @@
 <script>
     (function () {
         const selectAll = document.getElementById("stock-select-all");
-        if (!selectAll) {
+        const form = document.getElementById("stock-price-tags-form");
+        const error = document.getElementById("stock-price-tags-error");
+        const selections = () => Array.from(document.querySelectorAll('input[name="selected"]'));
+
+        if (selectAll) {
+            selectAll.addEventListener("change", () => {
+                selections().forEach((checkbox) => {
+                    checkbox.checked = selectAll.checked;
+                });
+            });
+        }
+
+        if (!form || !error) {
             return;
         }
-        selectAll.addEventListener("change", () => {
-            document.querySelectorAll('input[name="selected"]').forEach((checkbox) => {
-                checkbox.checked = selectAll.checked;
-            });
+
+        form.addEventListener("submit", (event) => {
+            if (!selections().some((checkbox) => checkbox.checked)) {
+                event.preventDefault();
+                error.hidden = false;
+                error.focus();
+                return;
+            }
+            error.hidden = true;
+        });
+
+        form.addEventListener("change", () => {
+            if (selections().some((checkbox) => checkbox.checked)) {
+                error.hidden = true;
+            }
         });
     })();
 </script>

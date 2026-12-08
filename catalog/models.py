@@ -1,19 +1,40 @@
-﻿from django.conf import settings
+﻿import unicodedata
+
+from django.conf import settings
 from django.db import models
 from django.core.validators import MinValueValidator
 
 from core.models import Business, Store, TimeStampedModel
 
 
+def normalize_product_search_name(value):
+    """Normalize product names consistently across database backends."""
+    return " ".join(unicodedata.normalize("NFKC", value or "").casefold().split())
+
+
 class Color(TimeStampedModel):
     business = models.ForeignKey(Business, on_delete=models.PROTECT, related_name="colors")
     name = models.CharField(max_length=50)
     code = models.CharField(max_length=30, blank=True)
+    is_component = models.BooleanField(default=True, db_index=True)
 
     class Meta:
         unique_together = ("business", "name")
         verbose_name = "Цвет"
         verbose_name_plural = "Цвета"
+
+    def __str__(self):
+        return self.name
+
+
+class PrintPattern(TimeStampedModel):
+    business = models.ForeignKey(Business, on_delete=models.PROTECT, related_name="print_patterns")
+    name = models.CharField(max_length=80)
+
+    class Meta:
+        unique_together = ("business", "name")
+        verbose_name = "Принт"
+        verbose_name_plural = "Принты"
 
     def __str__(self):
         return self.name
@@ -36,6 +57,7 @@ class Size(TimeStampedModel):
 class Product(TimeStampedModel):
     business = models.ForeignKey(Business, on_delete=models.PROTECT, related_name="products")
     name = models.CharField(max_length=255)
+    name_search = models.CharField(max_length=255, blank=True, default="", db_index=True, editable=False)
     description = models.TextField(blank=True)
     owner_admin = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
     is_active = models.BooleanField(default=True)
@@ -43,6 +65,13 @@ class Product(TimeStampedModel):
     class Meta:
         verbose_name = "Товар"
         verbose_name_plural = "Товары"
+
+    def save(self, *args, **kwargs):
+        self.name_search = normalize_product_search_name(self.name)
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and "name" in update_fields:
+            kwargs["update_fields"] = set(update_fields) | {"name_search"}
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.name
@@ -52,15 +81,28 @@ class ProductVariant(TimeStampedModel):
     store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="variants")
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="variants")
     color = models.ForeignKey(Color, on_delete=models.PROTECT, related_name="variants")
+    additional_colors = models.ManyToManyField(Color, blank=True, related_name="additional_variants")
+    print_pattern = models.ForeignKey(
+        PrintPattern,
+        on_delete=models.PROTECT,
+        related_name="variants",
+        null=True,
+        blank=True,
+    )
+    variant_signature = models.CharField(max_length=255, blank=True, default="", editable=False)
     size = models.ForeignKey(Size, on_delete=models.PROTECT, related_name="variants")
     barcode = models.CharField(max_length=64, unique=True)
+    article = models.CharField(max_length=64, blank=True, db_index=True)
+    source_name = models.CharField(max_length=255, blank=True)
+    minimum_sell_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    source_data = models.JSONField(default=dict, blank=True)
     sell_price = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)])
     purchase_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
     on_hand_qty = models.IntegerField(default=0, validators=[MinValueValidator(0)])
     is_active = models.BooleanField(default=True)
 
     class Meta:
-        unique_together = ("store", "product", "color", "size")
+        unique_together = ("store", "product", "variant_signature", "size")
         constraints = [
             models.CheckConstraint(condition=models.Q(on_hand_qty__gte=0), name="catalog_variant_stock_nonnegative"),
             models.CheckConstraint(condition=models.Q(sell_price__gte=0), name="catalog_variant_sell_nonnegative"),
@@ -69,8 +111,29 @@ class ProductVariant(TimeStampedModel):
         verbose_name = "Вариант товара"
         verbose_name_plural = "Варианты товара"
 
+    def save(self, *args, **kwargs):
+        if not self.variant_signature and self.color_id:
+            self.variant_signature = f"{self.color_id}|{self.print_pattern_id or 0}"
+        super().save(*args, **kwargs)
+
+    @property
+    def color_components(self):
+        additional = list(self.additional_colors.all())
+        names = {color.pk: color for color in [self.color, *additional] if color}
+        return sorted(names.values(), key=lambda color: color.name.casefold())
+
+    @property
+    def color_label(self):
+        names = [color.name for color in self.color_components]
+        return " + ".join(names) if names else "Не указан"
+
+    @property
+    def print_label(self):
+        return self.print_pattern.name if self.print_pattern else ""
+
     def __str__(self):
-        return f"{self.product.name} {self.color.name} {self.size.name}"
+        attributes = [self.color_label, self.print_label, self.size.name]
+        return " ".join([self.product.name, *(value for value in attributes if value)])
 
 
 class BarcodeSequence(TimeStampedModel):

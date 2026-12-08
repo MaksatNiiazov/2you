@@ -25,7 +25,7 @@
     <div class="card-header">
         <div>
             <h3>Фильтр по товару</h3>
-            <div class="help-text">{{ selected_variant.product.name }} / {{ selected_variant.color.name }} / {{ selected_variant.size.name }}</div>
+            <div class="help-text">{{ selected_variant.product.name }} / {{ selected_variant.color_label }}{% if selected_variant.print_label %} · Принт: {{ selected_variant.print_label }}{% endif %} / {{ selected_variant.size.name }}</div>
             <div class="help-text">Штрихкод: {{ selected_variant.barcode }}</div>
         </div>
         <div class="card-actions">
@@ -42,7 +42,8 @@
             <tr>
                 <th>Дата</th>
                 <th>Товар</th>
-                <th>Цвет</th>
+                <th>Цвета</th>
+                <th>Принт</th>
                 <th>Размер</th>
                 <th>Штрихкод</th>
                 <th>Кол-во</th>
@@ -56,7 +57,8 @@
                 <tr>
                     <td>{{ movement.created_at }}</td>
                     <td>{{ movement.variant.product.name }}</td>
-                    <td>{{ movement.variant.color.name }}</td>
+                    <td>{{ movement.variant.color_label }}</td>
+                    <td>{{ movement.variant.print_label|default:"—" }}</td>
                     <td>{{ movement.variant.size.name }}</td>
                     <td>{{ movement.variant.barcode }}</td>
                     <td>
@@ -73,7 +75,7 @@
                     <td>{{ movement.created_by }}</td>
                 </tr>
             {% empty %}
-                <tr><td colspan="9">Движения не найдены.</td></tr>
+                <tr><td colspan="10">Движения не найдены.</td></tr>
             {% endfor %}
         </tbody>
     </table>

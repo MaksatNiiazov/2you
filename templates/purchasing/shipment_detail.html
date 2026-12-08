@@ -4,40 +4,33 @@
 {% block page_subtitle %}{{ store.name }}{% endblock %}
 
 {% block content %}
-<div class="card purchase-toolbar mb-16">
-    <div class="purchase-toolbar-inner">
-        <div class="card-actions">
-            <a class="btn btn-secondary" href="{% url 'purchasing:list' store.id %}">К списку поставок</a>
-            {% if can_edit_lines %}<a class="btn btn-secondary" href="#shipment-add-form">Добавление товаров</a>{% endif %}
-        </div>
-        <div class="purchase-toolbar-meta">
-            <span class="help-text">Поставка #{{ shipment.id }}</span>
-            <span class="badge">{{ shipment.get_status_display }}</span>
-        </div>
-    </div>
+<div class="shipment-toolbar mb-16">
+    <a class="shipment-back-link" href="{% url 'purchasing:list' store.id %}"><span aria-hidden="true">←</span> Все поступления</a>
+    <span class="shipment-status-pill"><span class="status-dot"></span>{% if shipment.status == "draft" %}Черновик{% elif shipment.status == "submitted" %}Отправлено{% else %}Подтверждено{% endif %}</span>
 </div>
 
 <div class="purchase-detail-layout mb-18">
-    <div class="card purchase-add-card">
-        <div class="card-header">
-            <div>
-                <h3>Быстрое добавление товара</h3>
-                <div class="help-text">Сканируйте штрихкод или найдите товар по названию.</div>
+    <section class="card purchase-add-card" aria-labelledby="purchase-add-title">
+        <div class="purchase-step-heading">
+            <span class="purchase-step-number">1</span>
+            <div class="purchase-step-copy">
+                <div class="purchase-eyebrow">Добавление товаров</div>
+                <h3 id="purchase-add-title">Найдите товар и укажите количество</h3>
+                <div class="help-text">Сканируйте штрихкод или начните вводить название.</div>
             </div>
-            <div class="card-actions">
-                {% if can_add_variant %}<button class="btn btn-secondary" type="button" id="open-create-variant-modal" disabled>Добавить вариант</button>{% endif %}
-                {% if can_create_product %}<button class="btn btn-secondary" type="button" id="open-create-product-modal">Создать новый товар</button>{% endif %}
-                {% if can_edit_lines %}<span class="badge">Черновик</span>{% endif %}
-            </div>
+            {% if can_create_product %}<button class="btn btn-secondary purchase-create-product" type="button" id="open-create-product-modal">Создать товар</button>{% endif %}
         </div>
 
         {% if can_edit_lines %}
         <form method="post" action="{% url 'purchasing:add_line' store.id shipment.id %}" class="form" id="shipment-add-form" data-can-view-purchase="{% if can_view_purchase_price %}1{% else %}0{% endif %}">
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ request.get_full_path }}" />
-            <div class="field">
-                <label>Поиск (штрихкод или название)</label>
-                <input type="text" name="barcode" autofocus required autocomplete="off" placeholder="Сканируйте штрихкод или введите название" data-lookup-url="{% url 'purchasing:lookup' store.id shipment.id %}" id="shipment-barcode-input" />
+            <div class="field purchase-search-field">
+                <label for="shipment-barcode-input">Товар</label>
+                <div class="purchase-search-control">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                    <input type="text" name="barcode" autofocus required autocomplete="off" placeholder="Сканируйте штрихкод или введите название" data-lookup-url="{% url 'purchasing:lookup' store.id shipment.id %}" id="shipment-barcode-input" />
+                </div>
                 <div class="help-text text-danger is-hidden" id="shipment-lookup-error"></div>
                 <div class="lookup-results is-hidden" id="shipment-lookup-results"></div>
             </div>
@@ -47,7 +40,7 @@
                     <strong id="selected-product">Товар</strong>
                     <div class="inline">
                         {% if can_add_variant %}<button class="btn btn-secondary btn-xs" type="button" id="open-create-variant-modal-inline">Новый вариант</button>{% endif %}
-                        <button class="btn btn-secondary btn-xs" type="button" id="clear-selected-item">Очистить</button>
+                        <button class="purchase-clear-button" type="button" id="clear-selected-item">Очистить</button>
                     </div>
                 </div>
                 <div class="purchase-selected-grid">
@@ -58,53 +51,48 @@
             </div>
 
             <div class="purchase-input-row">
-                <div class="field"><label>Количество</label><input type="number" name="qty" id="shipment-qty-input" value="1" min="1" step="1" /></div>
-                {% if can_edit_purchase_price %}<div class="field"><label>Закупочная цена</label><input type="number" step="0.01" name="purchase_price" id="shipment-price-input" placeholder="Авто из карточки товара" /></div>{% endif %}
-                <div class="field purchase-actions-field"><label>&nbsp;</label><button class="btn" type="submit">Добавить в поставку</button></div>
+                <div class="field purchase-qty-field"><label for="shipment-qty-input">Количество</label><input type="number" name="qty" id="shipment-qty-input" value="1" min="1" step="1" /></div>
+                {% if can_edit_purchase_price %}<div class="field purchase-price-field"><label for="shipment-price-input">Цена закупки</label><input type="number" step="0.01" name="purchase_price" id="shipment-price-input" placeholder="Из карточки товара" /></div>{% endif %}
+                <button class="btn purchase-add-button" type="submit"><span>Добавить в поставку</span><span aria-hidden="true">↵</span></button>
             </div>
 
-            <div class="help-text">Если позиция уже есть в таблице, количество и цена обновятся.</div>
-            <div class="purchase-shortcuts"><span class="badge">Enter: поиск</span><span class="badge">Ctrl + Enter: добавить</span></div>
+            <div class="purchase-form-hint">Если товар уже в списке, его количество и цена обновятся.</div>
+            {% if can_add_variant %}<button class="purchase-variant-link" type="button" id="open-create-variant-modal" disabled>+ Добавить вариант к выбранному товару</button>{% endif %}
         </form>
         {% else %}
-        <div class="empty-state">Поступление подтверждено. Редактирование позиций закрыто.</div>
+        <div class="purchase-locked-note"><span class="purchase-lock-icon" aria-hidden="true">✓</span><span><strong>Редактирование недоступно</strong><small>{% if shipment.status == "confirmed" %}Поступление уже подтверждено.{% else %}Нет права на изменение позиций.{% endif %}</small></span></div>
         {% endif %}
-    </div>
+    </section>
 
     <div class="purchase-side">
-        <div class="card purchase-control-card">
-            <div class="card-header">
-                <div>
-                    <h3>Сводка и подтверждение</h3>
-                    <div class="help-text">Проверьте итоговые данные перед зачислением на склад.</div>
-                </div>
-                <span class="badge">{{ shipment.get_status_display }}</span>
+        <section class="card purchase-control-card" aria-labelledby="purchase-summary-title">
+            <div class="purchase-summary-heading">
+                <div class="purchase-step-number purchase-step-number-muted">3</div>
+                <div><div class="purchase-eyebrow">Завершите поступление</div><h3 id="purchase-summary-title">Итоги и зачисление</h3></div>
             </div>
             <div class="purchase-kpis">
-                <div class="purchase-kpi"><div class="help-text">Статус</div><strong>{{ shipment.get_status_display }}</strong></div>
-                <div class="purchase-kpi"><div class="help-text">Позиций</div><strong>{{ line_count }}</strong></div>
-                <div class="purchase-kpi"><div class="help-text">Всего единиц</div><strong>{{ total_qty }}</strong></div>
-                <div class="purchase-kpi"><div class="help-text">Сумма закупки</div><strong>{% if can_view_purchase_price %}{{ total_cost|floatformat:2 }}{% else %}-{% endif %}</strong></div>
+                <div class="purchase-kpi"><span>Позиций</span><strong>{{ line_count }}</strong></div>
+                <div class="purchase-kpi"><span>Единиц товара</span><strong>{{ total_qty }}</strong></div>
             </div>
+            {% if can_view_purchase_price %}<div class="purchase-total"><span>Сумма закупки</span><strong>{{ total_cost|floatformat:2 }}</strong></div>{% endif %}
             <div class="purchase-confirm-block">
-                <h4>Подтверждение</h4>
-                <p class="help-text">После подтверждения остатки будут зачислены на склад.</p>
                 {% if can_confirm %}
                 <form method="post" action="{% url 'purchasing:confirm' store.id shipment.id %}" class="form">
                     {% csrf_token %}
-                    <button class="btn btn-success purchase-confirm-button" type="submit">Подтвердить поступление</button>
+                    <button class="btn btn-success purchase-confirm-button" type="submit" {% if not line_count %}disabled{% endif %}>Подтвердить поступление</button>
+                    {% if line_count %}<p class="purchase-confirm-hint">Остатки поступят на склад после подтверждения.</p>{% else %}<p class="purchase-confirm-hint">Сначала добавьте хотя бы один товар.</p>{% endif %}
                 </form>
                 {% else %}
-                <div class="inline"><span class="badge">{{ shipment.get_status_display }}</span><span class="help-text">Подтверждение недоступно.</span></div>
+                <div class="purchase-confirm-hint">Подтверждение недоступно.</div>
                 {% endif %}
             </div>
-        </div>
+        </section>
     </div>
 </div>
 
-<div class="card">
+<section class="card purchase-lines-card" aria-labelledby="purchase-lines-title">
     <div class="card-header">
-        <div><h3>Позиции поставки</h3><div class="help-text">Контроль количества и закупочной цены по каждой позиции.</div></div>
+        <div class="purchase-lines-title"><span class="purchase-step-number purchase-step-number-muted">2</span><div><div class="purchase-eyebrow">Проверьте список</div><h3 id="purchase-lines-title">Товары в поступлении <span class="purchase-lines-count">{{ line_count }}</span></h3></div></div>
         {% if can_print_labels %}<div class="card-actions"><button class="btn" type="submit" form="shipment-lines-form">Печатать ценники</button></div>{% endif %}
     </div>
 
@@ -131,7 +119,7 @@
                             <input type="hidden" name="qty_{{ line.variant.barcode }}" value="{{ line.qty }}" />
                         </td>
                         {% endif %}
-                        <td><strong>{{ line.variant.product.name }}</strong><div class="help-text">{{ line.variant.color.name }} / {{ line.variant.size.name }}</div></td>
+                        <td><strong>{{ line.variant.product.name }}</strong><div class="help-text">{{ line.variant.color_label }}{% if line.variant.print_label %} · Принт: {{ line.variant.print_label }}{% endif %} / {{ line.variant.size.name }}</div></td>
                         <td>{{ line.variant.barcode }}</td>
                         <td>
                             {% if can_edit_lines %}
@@ -156,7 +144,7 @@
                         {% endif %}
                     </tr>
                     {% empty %}
-                    <tr><td colspan="99"><div class="empty-state">Позиции отсутствуют.</div></td></tr>
+                    <tr><td colspan="99"><div class="purchase-empty-state"><span class="purchase-empty-icon" aria-hidden="true">＋</span><strong>Пока нет товаров</strong><span>Отсканируйте штрихкод или найдите товар выше.</span></div></td></tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -171,7 +159,7 @@
     {% endif %}
 
     {% if page_obj %}{% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}{% endif %}
-</div>
+</section>
 
 {% if can_add_variant %}
 <div class="modal is-hidden" id="shipment-create-variant-modal" aria-hidden="true">
@@ -185,23 +173,22 @@
             <form method="post" action="{% url 'purchasing:create_variant' store.id shipment.id %}" class="form mt-12" id="create-variant-form">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="{{ request.get_full_path }}" />
-                <div class="grid two">
-                    <div class="field">
-                        <label>Товар</label>
-                        <select name="product_id" id="create-variant-product" required>
-                            <option value="">Выберите товар</option>
-                            {% for product in products_for_variant %}<option value="{{ product.id }}">{{ product.name }}</option>{% endfor %}
-                        </select>
-                    </div>
-                    <div class="field"><label>Штрихкод (необязательно)</label><input type="text" name="barcode" placeholder="Автогенерация, если пусто" /></div>
+                <div class="field">
+                    <label>Товар</label>
+                    <select name="product_id" id="create-variant-product" required>
+                        <option value="">Выберите товар</option>
+                        {% for product in products_for_variant %}<option value="{{ product.id }}">{{ product.name }}</option>{% endfor %}
+                    </select>
                 </div>
                 <div class="grid four">
-                    <div class="field"><label>Цвет</label><select name="color_id" required><option value="">Выберите цвет</option>{% for color in colors_for_variant %}<option value="{{ color.id }}">{{ color.name }}</option>{% endfor %}</select></div>
+                    <div class="field"><label>Цвета (можно несколько)</label><select name="color_ids" multiple size="4">{% for color in colors_for_variant %}<option value="{{ color.id }}">{{ color.name }}</option>{% endfor %}</select><span class="help-text">Ctrl (Windows) или ⌘ (Mac) + клик.</span></div>
+                    <div class="field"><label>Принт</label><select name="print_pattern_id"><option value="">Без принта</option>{% for pattern in prints_for_variant %}<option value="{{ pattern.id }}">{{ pattern.name }}</option>{% endfor %}</select></div>
                     <div class="field"><label>Размер</label><select name="size_id" required><option value="">Выберите размер</option>{% for size in sizes_for_variant %}<option value="{{ size.id }}">{{ size.name }}</option>{% endfor %}</select></div>
                     <div class="field"><label>Цена продажи</label><input type="number" name="sell_price" id="create-variant-sell-price" min="0" step="0.01" required /></div>
                     <div class="field"><label>Количество</label><input type="number" name="qty" min="1" step="1" value="1" required /></div>
                 </div>
-                {% if can_edit_purchase_price %}<div class="field"><label>Закупочная цена</label><input type="number" name="purchase_price" min="0" step="0.01" placeholder="Можно оставить пустым" /></div>{% endif %}
+                {% if can_edit_purchase_price %}<div class="field"><label>Цена закупки</label><input type="number" name="purchase_price" id="create-variant-purchase-price" min="0" step="0.01" placeholder="Из карточки выбранного товара" /></div>{% endif %}
+                <p class="help-text">Штрихкод будет назначен автоматически.</p>
                 <div class="card-actions mt-12"><button class="btn" type="submit">Создать вариант и добавить в поставку</button></div>
             </form>
         </div>
@@ -248,7 +235,8 @@
                     <div id="variants-container">
                         {% for form in variant_formset.forms %}
                         <div class="grid six variant-row">
-                            <div class="field"><label>Цвет</label>{{ form.color }}</div>
+                            <div class="field"><label>Цвета (можно несколько)</label>{{ form.colors }}<span class="help-text">Ctrl (Windows) или ⌘ (Mac) + клик.</span></div>
+                            <div class="field"><label>Принт</label>{{ form.print_pattern }}</div>
                             <div class="field"><label>Размер</label>{{ form.size }}</div>
                             <div class="field"><label>Цена продажи</label>{{ form.sell_price }}</div>
                             {% if can_edit_purchase_price %}<div class="field"><label>Цена закупки</label>{{ form.purchase_price }}</div>{% endif %}
@@ -258,7 +246,17 @@
                         {% endfor %}
                     </div>
                     <button class="btn btn-secondary" type="button" onclick="addFormRow('variants', 'variants-container', 'variants-empty')">Добавить вариант</button>
-                    <template id="variants-empty"><div class="grid six variant-row"><div class="field"><label>Цвет</label>{{ variant_formset.empty_form.color }}</div><div class="field"><label>Размер</label>{{ variant_formset.empty_form.size }}</div><div class="field"><label>Цена продажи</label>{{ variant_formset.empty_form.sell_price }}</div>{% if can_edit_purchase_price %}<div class="field"><label>Цена закупки</label>{{ variant_formset.empty_form.purchase_price }}</div>{% endif %}<div class="field"><label>Кол-во</label>{{ variant_formset.empty_form.qty }}</div><div class="field"><label>Удалить</label>{{ variant_formset.empty_form.DELETE }}</div></div></template>
+                    <template id="variants-empty">
+                        <div class="grid six variant-row">
+                            <div class="field"><label>Цвета (можно несколько)</label>{{ variant_formset.empty_form.colors }}<span class="help-text">Ctrl (Windows) или ⌘ (Mac) + клик.</span></div>
+                            <div class="field"><label>Принт</label>{{ variant_formset.empty_form.print_pattern }}</div>
+                            <div class="field"><label>Размер</label>{{ variant_formset.empty_form.size }}</div>
+                            <div class="field"><label>Цена продажи</label>{{ variant_formset.empty_form.sell_price }}</div>
+                            {% if can_edit_purchase_price %}<div class="field"><label>Цена закупки</label>{{ variant_formset.empty_form.purchase_price }}</div>{% endif %}
+                            <div class="field"><label>Кол-во</label>{{ variant_formset.empty_form.qty }}</div>
+                            <div class="field"><label>Удалить</label>{{ variant_formset.empty_form.DELETE }}</div>
+                        </div>
+                    </template>
                 </div>
 
                 <div class="mt-16">
@@ -307,6 +305,7 @@
     const createProductBtn = document.getElementById('open-create-product-modal');
     const variantProductSelect = document.getElementById('create-variant-product');
     const variantSellPriceInput = document.getElementById('create-variant-sell-price');
+    const variantPurchasePriceInput = document.getElementById('create-variant-purchase-price');
 
     if (!input || !resultsEl || !form) return;
 
@@ -316,6 +315,7 @@
     let selectedProductId = null;
     let priceTouched = false;
     let selectedSellPrice = '';
+    let selectedPurchasePrice = '';
     function openModal(modal) { if (!modal) return; modal.classList.remove('is-hidden'); modal.setAttribute('aria-hidden', 'false'); }
     function closeModal(modal) { if (!modal) return; modal.classList.add('is-hidden'); modal.setAttribute('aria-hidden', 'true'); }
     function wireModal(modal) { if (!modal) return; modal.querySelectorAll('[data-modal-close]').forEach((n) => n.addEventListener('click', () => closeModal(modal))); }
@@ -328,6 +328,7 @@
         selectedBarcode = null;
         selectedProductId = null;
         selectedSellPrice = '';
+        selectedPurchasePrice = '';
         updateVariantButtonsState();
         if (selectedBox) selectedBox.classList.add('is-hidden');
         if (selectedProductEl) selectedProductEl.textContent = 'Товар';
@@ -340,7 +341,8 @@
         if (!variantModal) return;
         if (!selectedProductId) { showError('Сначала выберите товар в быстром добавлении.'); return; }
         if (variantProductSelect) variantProductSelect.value = String(selectedProductId);
-        if (variantSellPriceInput && selectedSellPrice) variantSellPriceInput.value = selectedSellPrice;
+        if (variantSellPriceInput) variantSellPriceInput.value = selectedSellPrice;
+        if (variantPurchasePriceInput) variantPurchasePriceInput.value = selectedPurchasePrice;
         openModal(variantModal);
     }
 
@@ -349,11 +351,12 @@
         selectedBarcode = item.barcode;
         selectedProductId = item.product_id || null;
         selectedSellPrice = item.sell_price || '';
+        selectedPurchasePrice = item.purchase_price || '';
         updateVariantButtonsState();
         input.value = item.barcode;
         if (selectedBox) selectedBox.classList.remove('is-hidden');
         if (selectedProductEl) selectedProductEl.textContent = item.product;
-        if (selectedVariantEl) selectedVariantEl.textContent = `${item.color} / ${item.size}`;
+        if (selectedVariantEl) selectedVariantEl.textContent = [item.color, item.print ? `Принт: ${item.print}` : "", item.size].filter(Boolean).join(" / ");
         if (selectedBarcodeEl) selectedBarcodeEl.textContent = item.barcode_display || item.barcode;
         if (selectedStockEl) selectedStockEl.textContent = `${item.stock}`;
         if (prefill && priceInput && !priceTouched && item.purchase_price) priceInput.value = item.purchase_price;
@@ -373,9 +376,9 @@
         const rows = results.map((item) => {
             const barcodeLabel = item.barcode_display || item.barcode;
             const purchaseCell = canViewPurchasePrice ? `<td>${item.purchase_price || '-'}</td>` : '';
-            return `<tr><td>${item.product}</td><td>${item.color}</td><td>${item.size}</td><td>${barcodeLabel}</td>${purchaseCell}<td>${item.stock}</td><td><button type="button" class="btn btn-secondary btn-xs" data-barcode="${item.barcode}">Выбрать</button></td></tr>`;
+            return `<tr><td>${item.product}</td><td>${item.color}</td><td>${item.print || "—"}</td><td>${item.size}</td><td>${barcodeLabel}</td>${purchaseCell}<td>${item.stock}</td><td><button type="button" class="btn btn-secondary btn-xs" data-barcode="${item.barcode}">Выбрать</button></td></tr>`;
         }).join('');
-        resultsEl.innerHTML = `<table class="table"><thead><tr><th>Товар</th><th>Цвет</th><th>Размер</th><th>Штрихкод</th>${purchaseHeader}<th>Остаток</th><th>Действие</th></tr></thead><tbody>${rows}</tbody></table>`;
+        resultsEl.innerHTML = `<table class="table"><thead><tr><th>Товар</th><th>Цвета</th><th>Принт</th><th>Размер</th><th>Штрихкод</th>${purchaseHeader}<th>Остаток</th><th>Действие</th></tr></thead><tbody>${rows}</tbody></table>`;
         resultsEl.classList.remove('is-hidden');
         resultsEl.querySelectorAll('button[data-barcode]').forEach((button) => {
             button.addEventListener('click', () => {

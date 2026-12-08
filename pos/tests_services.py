@@ -12,7 +12,7 @@ from accounts.models import EmployeeProfile, Permission
 from accounts.services import create_role, seed_permissions, set_role_permissions, set_user_roles
 from audit.models import AuditLog, StockMovement
 from catalog.models import Color, Product, ProductVariant, Size
-from core.exceptions import ConflictError, InsufficientStockError, PermissionDenied
+from core.exceptions import ConflictError, InsufficientStockError, NotFoundError, PermissionDenied
 from core.models import Business, Store, Warehouse
 from pos.models import Refund, SaleReceipt
 from pos.services import cancel_receipt, create_refund, create_sale, open_cash_desk
@@ -52,6 +52,35 @@ class PosFixture:
 
 
 class FinancialIntegrityTests(PosFixture, TestCase):
+    def test_cash_received_above_total_records_due_and_returns_change(self):
+        receipt = self.sale(
+            qty=2,
+            payments=[{"method": "cash", "amount": "20.00", "received": "50.00"}],
+        )
+
+        payment = receipt.payments.get()
+        self.assertEqual(payment.amount, Decimal("20.00"))
+        self.assertEqual(payment.payment_method, "cash")
+
+    def test_cash_and_card_split_applies_cash_then_remaining_to_card(self):
+        receipt = self.sale(
+            qty=2,
+            payments=[
+                {"method": "card", "amount": "15.00"},
+                {"method": "cash", "amount": "5.00", "received": "5.00"},
+            ],
+        )
+
+        payments = {payment.payment_method: payment.amount for payment in receipt.payments.all()}
+        self.assertEqual(payments, {"cash": Decimal("5.00"), "card": Decimal("15.00")})
+
+    def test_cash_received_must_match_amount_applied_to_sale(self):
+        with self.assertRaises(ConflictError):
+            self.sale(
+                qty=2,
+                payments=[{"method": "cash", "amount": "19.00", "received": "50.00"}],
+            )
+
     def test_duplicate_sale_lines_cannot_oversell(self):
         with self.assertRaises(InsufficientStockError):
             self.sale(items=[{"variant": self.variant, "qty": 11}, {"variant": self.variant.pk, "qty": 10}])
@@ -174,6 +203,21 @@ class FinancialIntegrityTests(PosFixture, TestCase):
             with self.subTest(name=name):
                 self.assertEqual(self.client.get(reverse(f"pos:{name}", kwargs=kwargs)).status_code, 405)
 
+    def test_adding_from_scanner_defaults_to_one_item_without_quantity_field(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("pos:add", args=[self.store.pk]),
+            {"barcode": self.variant.barcode},
+        )
+
+        self.assertRedirects(response, reverse("pos:home", args=[self.store.pk]))
+        self.assertEqual(self.client.session[f"pos_cart_{self.store.pk}"], {self.variant.barcode: 1})
+        cart_page = self.client.get(reverse("pos:home", args=[self.store.pk]))
+        self.assertContains(cart_page, 'aria-label="Количество: Product"')
+        self.variant.refresh_from_db()
+        self.assertEqual(self.variant.on_hand_qty, 20)
+
     def test_checkout_double_submission_redirects_to_same_receipt(self):
         self.client.force_login(self.user)
         session = self.client.session
@@ -187,6 +231,106 @@ class FinancialIntegrityTests(PosFixture, TestCase):
         self.assertEqual(first.status_code, 302)
         self.assertEqual(first.url, second.url)
         self.assertEqual(SaleReceipt.objects.count(), 1)
+
+    def test_payment_form_submits_checkout_key_and_completes_sale(self):
+        self.client.force_login(self.user)
+        session = self.client.session
+        session[f"pos_cart_{self.store.pk}"] = {self.variant.barcode: 1}
+        session[f"pos_checkout_key_{self.store.pk}"] = "payment-form-key"
+        session.save()
+
+        page = self.client.get(reverse("pos:home", args=[self.store.pk]))
+        self.assertContains(page, 'name="idempotency_key" value="payment-form-key"')
+
+        response = self.client.post(
+            reverse("pos:checkout", args=[self.store.pk]),
+            {
+                "idempotency_key": page.context["checkout_idempotency_key"],
+                "payment_method": "cash",
+                "payment_amount": "10.00",
+                "payment_received": "10.00",
+                "discount_type": "none",
+                "discount_value": "0",
+            },
+        )
+
+        receipt = SaleReceipt.objects.get()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("pos:receipt", args=[self.store.pk, receipt.pk]))
+        self.assertEqual(receipt.total_amount, Decimal("10.00"))
+
+    def test_cart_update_returns_fresh_checkout_key(self):
+        self.client.force_login(self.user)
+        session = self.client.session
+        session[f"pos_cart_{self.store.pk}"] = {self.variant.barcode: 1}
+        session[f"pos_checkout_key_{self.store.pk}"] = "before-cart-update"
+        session.save()
+
+        response = self.client.post(
+            reverse("pos:cart_update", args=[self.store.pk]),
+            {"action": "set_qty", "barcode": self.variant.barcode, "qty": "2"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["cart"]["items"][0]["qty"], 2)
+        self.assertTrue(payload["checkout_idempotency_key"])
+        self.assertNotEqual(payload["checkout_idempotency_key"], "before-cart-update")
+        self.assertEqual(
+            payload["checkout_idempotency_key"],
+            self.client.session[f"pos_checkout_key_{self.store.pk}"],
+        )
+
+    def test_checkout_cash_received_posts_change_but_records_only_sale_total(self):
+        self.client.force_login(self.user)
+        session = self.client.session
+        session[f"pos_cart_{self.store.pk}"] = {self.variant.barcode: 2}
+        session[f"pos_checkout_key_{self.store.pk}"] = "cash-change"
+        session.save()
+
+        response = self.client.post(
+            reverse("pos:checkout", args=[self.store.pk]),
+            {
+                "idempotency_key": "cash-change",
+                "payment_method": "cash",
+                "payment_amount": "20.00",
+                "payment_received": "50.00",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        receipt = SaleReceipt.objects.get()
+        self.assertEqual(receipt.total_amount, Decimal("20.00"))
+        self.assertEqual(receipt.payments.get().amount, Decimal("20.00"))
+
+    def test_checkout_rejects_a_cart_with_a_missing_variant_without_partial_sale(self):
+        self.client.force_login(self.user)
+        session = self.client.session
+        session[f"pos_cart_{self.store.pk}"] = {
+            self.variant.barcode: 1,
+            "deleted-variant": 1,
+        }
+        session[f"pos_checkout_key_{self.store.pk}"] = "stale-cart"
+        session.save()
+
+        with patch("pos.views.get_variant_by_barcode", side_effect=[self.variant, NotFoundError("missing")]):
+            response = self.client.post(
+                reverse("pos:checkout", args=[self.store.pk]),
+                {
+                    "idempotency_key": "stale-cart",
+                    "payment_method": "cash",
+                    "payment_amount": "10.00",
+                    "discount_type": "none",
+                    "discount_value": "0",
+                },
+            )
+
+        self.assertRedirects(response, reverse("pos:home", args=[self.store.pk]))
+        self.assertFalse(SaleReceipt.objects.exists())
+        self.variant.refresh_from_db()
+        self.assertEqual(self.variant.on_hand_qty, 20)
+        self.assertEqual(self.client.session[f"pos_cart_{self.store.pk}"], {self.variant.barcode: 1})
 
 
 @skipUnlessDBFeature("has_select_for_update")

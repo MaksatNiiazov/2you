@@ -514,13 +514,16 @@ def inventory_report(request):
     require_store_permission(request.user, store, "reports.view")
     if export:
         require_store_permission(request.user, store, "reports.export")
-    variants = ProductVariant.objects.select_related("product", "color", "size", "store").filter(store=store)
+    variants = ProductVariant.objects.select_related(
+        "product", "color", "print_pattern", "size", "store"
+    ).prefetch_related("additional_colors").filter(store=store)
 
     rows = [
         [
             variant.store.name,
             variant.product.name,
-            variant.color.name,
+            variant.color_label,
+            variant.print_label,
             variant.size.name,
             variant.on_hand_qty,
             variant.sell_price,
@@ -531,7 +534,7 @@ def inventory_report(request):
     if export:
         workbook = build_workbook(
             "Inventory",
-            ["Store", "Product", "Color", "Size", "Qty", "Sell Price"],
+            ["Store", "Product", "Colors", "Print", "Size", "Qty", "Sell Price"],
             rows,
         )
         return workbook_response(workbook, "inventory.xlsx")

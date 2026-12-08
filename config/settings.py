@@ -124,6 +124,11 @@ SECURE_SSL_REDIRECT = os.getenv("DJANGO_SSL_REDIRECT", "0") == "1"
 SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_HSTS_SECONDS", "0"))
 SECURE_HSTS_INCLUDE_SUBDOMAINS = SECURE_HSTS_SECONDS > 0
 SECURE_HSTS_PRELOAD = os.getenv("DJANGO_HSTS_PRELOAD", "0") == "1"
+SECURE_PROXY_SSL_HEADER = (
+    ("HTTP_X_FORWARDED_PROTO", "https")
+    if os.getenv("DJANGO_USE_X_FORWARDED_PROTO", "0") == "1"
+    else None
+)
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
@@ -141,8 +146,8 @@ LOGIN_URL = "/login/"
 LOGIN_REDIRECT_URL = "/"
 
 UNFOLD = {
-    "SITE_TITLE": "Retail Management",
-    "SITE_HEADER": "Retail Management",
+    "SITE_TITLE": "2YOU Retail · Администрирование",
+    "SITE_HEADER": "2YOU Retail",
     "SITE_SYMBOL": "storefront",
     "DASHBOARD_CALLBACK": "core.admin_dashboard.dashboard_callback",
     "SIDEBAR": {
@@ -156,7 +161,7 @@ UNFOLD = {
                 ],
             },
             {
-                "title": "База",
+                "title": "Магазины и склады",
                 "items": [
                     {"title": "Бизнесы", "icon": "corporate_fare", "link": reverse_lazy("admin:core_business_changelist")},
                     {"title": "Магазины", "icon": "store", "link": reverse_lazy("admin:core_store_changelist")},
@@ -178,7 +183,7 @@ UNFOLD = {
                 ],
             },
             {
-                "title": "Продажи",
+                "title": "Касса и чеки",
                 "items": [
                     {"title": "Смены кассы", "icon": "point_of_sale", "link": reverse_lazy("admin:pos_cashdesksession_changelist")},
                     {"title": "Чеки", "icon": "receipt_long", "link": reverse_lazy("admin:pos_salereceipt_changelist")},

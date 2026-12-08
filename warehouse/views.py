@@ -70,7 +70,8 @@ def _load_variants(store, items):
         return {}, {}
     variants = (
         ProductVariant.objects.filter(store=store, id__in=variant_ids)
-        .select_related("product", "color", "size")
+        .select_related("product", "color", "print_pattern", "size")
+        .prefetch_related("additional_colors")
         .order_by("product__name", "color__name", "size__sort_order", "size__name")
     )
     variant_map = {variant.id: variant for variant in variants}
@@ -163,14 +164,16 @@ def stock_overview(request, store_id):
     variants = ProductVariant.objects.filter(
         store_id__in=selected_store_ids,
         is_active=True,
-    ).select_related("product", "color", "size", "store")
+    ).select_related("product", "color", "print_pattern", "size", "store").prefetch_related("additional_colors")
     if query:
         variants = variants.filter(
             Q(barcode__icontains=query)
             | Q(product__name__icontains=query)
             | Q(color__name__icontains=query)
+            | Q(additional_colors__name__icontains=query)
+            | Q(print_pattern__name__icontains=query)
             | Q(size__name__icontains=query)
-        )
+        ).distinct()
     variants = variants.order_by(
         "store__name",
         "product__name",
@@ -224,14 +227,15 @@ def stock_movements(request, store_id):
         "variant",
         "variant__product",
         "variant__color",
+        "variant__print_pattern",
         "variant__size",
         "created_by",
-    )
+    ).prefetch_related("variant__additional_colors")
     if variant_id_raw.isdigit():
         selected_variant = ProductVariant.objects.filter(
             store=store,
             id=int(variant_id_raw),
-        ).select_related("product", "color", "size").first()
+        ).select_related("product", "color", "print_pattern", "size").prefetch_related("additional_colors").first()
         if selected_variant:
             movements = movements.filter(variant_id=selected_variant.id)
     if query:
@@ -239,8 +243,10 @@ def stock_movements(request, store_id):
             Q(variant__barcode__icontains=query)
             | Q(variant__product__name__icontains=query)
             | Q(variant__color__name__icontains=query)
+            | Q(variant__additional_colors__name__icontains=query)
+            | Q(variant__print_pattern__name__icontains=query)
             | Q(variant__size__name__icontains=query)
-        )
+        ).distinct()
 
     movements = movements.order_by("-created_at", "-id")
     page_obj, page_size, page_sizes, query_params = paginate_queryset(request, movements)
@@ -481,7 +487,8 @@ def variant_lookup(request, store_id):
                 {
                     "id": variant.id,
                     "product": variant.product.name,
-                    "color": variant.color.name,
+                    "color": variant.color_label,
+                    "print": variant.print_label,
                     "size": variant.size.name,
                     "barcode": variant.barcode,
                     "barcode_display": format_barcode_display(variant.barcode) or variant.barcode,

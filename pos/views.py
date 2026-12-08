@@ -3,14 +3,16 @@ from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
 from django.contrib import messages
+from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.db.models import Prefetch, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
+from accounts.services import authenticate_cashier_for_store, get_cashiers_for_store
 from catalog.services import format_barcode_display, get_variant_by_barcode, search_variants
-from core.exceptions import PermissionDenied
+from core.exceptions import NotFoundError, PermissionDenied
 from core.models import Store
 from core.permissions import require_store_permission, user_has_store_permission
 from core.utils import build_page_window, paginate_queryset
@@ -71,9 +73,9 @@ def _normalize_cart(store, cart):
     for barcode, qty in cart.items():
         try:
             variant = get_variant_by_barcode(barcode)
-        except Exception:
+        except NotFoundError:
             continue
-        if variant.store_id != store.id:
+        if variant.store_id != store.id or not variant.is_active or not variant.product.is_active:
             continue
         canonical_barcode = variant.barcode
         normalized_cart[canonical_barcode] = normalized_cart.get(canonical_barcode, 0) + qty
@@ -90,9 +92,9 @@ def _build_cart_items(store, cart, variant_map=None):
         if not variant:
             try:
                 variant = get_variant_by_barcode(barcode)
-            except Exception:
+            except NotFoundError:
                 continue
-            if variant.store_id != store.id:
+            if variant.store_id != store.id or not variant.is_active or not variant.product.is_active:
                 continue
         line_total = variant.sell_price * qty
         in_stock = variant.on_hand_qty
@@ -103,7 +105,8 @@ def _build_cart_items(store, cart, variant_map=None):
                 "variant": variant,
                 "barcode": variant.barcode,
                 "product": variant.product.name,
-                "color": variant.color.name,
+                "color": variant.color_label,
+                "print": variant.print_label,
                 "size": variant.size.name,
                 "price": variant.sell_price,
                 "qty": qty,
@@ -270,8 +273,9 @@ def history(request, store_id):
                     "variant",
                     "variant__product",
                     "variant__color",
+                    "variant__print_pattern",
                     "variant__size",
-                ),
+                ).prefetch_related("variant__additional_colors"),
             ),
             "payments",
         )
@@ -287,7 +291,8 @@ def history(request, store_id):
                 items.append(
                     {
                         "product": item.variant.product.name,
-                        "color": item.variant.color.name,
+                        "color": item.variant.color_label,
+                        "print": item.variant.print_label,
                         "size": item.variant.size.name,
                         "qty": item.qty,
                         "unit_price": item.unit_price,
@@ -361,8 +366,9 @@ def history(request, store_id):
                     "sale_item__variant",
                     "sale_item__variant__product",
                     "sale_item__variant__color",
+                    "sale_item__variant__print_pattern",
                     "sale_item__variant__size",
-                ),
+                ).prefetch_related("sale_item__variant__additional_colors"),
             ),
             "payments",
             "receipt__payments",
@@ -384,7 +390,8 @@ def history(request, store_id):
                 items.append(
                     {
                         "product": variant.product.name,
-                        "color": variant.color.name,
+                        "color": variant.color_label,
+                        "print": variant.print_label,
                         "size": variant.size.name,
                         "qty": item.qty,
                         "unit_price": item.sale_item.unit_price,
@@ -569,6 +576,10 @@ def pos_home(request, store_id):
     cart = _get_cart(request, store_id)
     normalized_cart, variant_map = _normalize_cart(store, cart)
     if normalized_cart != cart:
+        messages.warning(
+            request,
+            "Недоступные позиции удалены из корзины. Проверьте ее состав перед оплатой.",
+        )
         _set_cart(request, store_id, normalized_cart)
         cart = normalized_cart
 
@@ -583,6 +594,8 @@ def pos_home(request, store_id):
             "subtotal": subtotal,
             "cashdesk_open": cashdesk_open,
             "can_open_cashdesk": can_open_cashdesk,
+            "cashiers": get_cashiers_for_store(store) if can_open_cashdesk and not cashdesk_open else [],
+            "pin_authenticated_cashier": request.session.get("pin_authenticated_user_id") == request.user.pk,
             "can_close_cashdesk": can_close_cashdesk,
             "can_apply_discounts": can_apply_discounts,
             "can_manage_receipts": can_manage_receipts,
@@ -599,7 +612,7 @@ def variant_lookup(request, store_id):
     query = request.GET.get("q", "").strip()
     results = []
     if query:
-        variants = search_variants(store=store, query=query, limit=20)
+        variants = search_variants(store=store, query=query, limit=20).filter(product__is_active=True)
         cart = _get_cart(request, store_id)
         for variant in variants:
             cart_qty = cart.get(variant.barcode, 0)
@@ -608,7 +621,8 @@ def variant_lookup(request, store_id):
                 {
                     "id": variant.id,
                     "product": variant.product.name,
-                    "color": variant.color.name,
+                    "color": variant.color_label,
+                    "print": variant.print_label,
                     "size": variant.size.name,
                     "barcode": variant.barcode,
                     "barcode_display": barcode_display,
@@ -638,12 +652,15 @@ def add_to_cart(request, store_id):
 
     try:
         variant = get_variant_by_barcode(barcode)
-    except Exception:
+    except NotFoundError:
         messages.error(request, "Вариант не найден")
         return redirect("pos:home", store_id=store.id)
 
     if variant.store_id != store.id:
         messages.error(request, "Вариант не относится к этому магазину")
+        return redirect("pos:home", store_id=store.id)
+    if not variant.is_active or not variant.product.is_active:
+        messages.error(request, "Товар неактивен и недоступен для продажи")
         return redirect("pos:home", store_id=store.id)
 
     barcode = variant.barcode
@@ -713,10 +730,12 @@ def update_cart(request, store_id):
 
     try:
         variant = get_variant_by_barcode(barcode)
-    except Exception:
+    except NotFoundError:
         return JsonResponse({"error": "Товар не найден."}, status=404)
     if variant.store_id != store.id:
         return JsonResponse({"error": "Товар не относится к магазину."}, status=400)
+    if not variant.is_active or not variant.product.is_active:
+        return JsonResponse({"error": "Товар неактивен и недоступен для продажи."}, status=400)
 
     cart = _get_cart(request, store_id)
     normalized_cart, variant_map = _normalize_cart(store, cart)
@@ -741,7 +760,11 @@ def update_cart(request, store_id):
 
     _set_cart(request, store_id, cart)
     items, subtotal = _build_cart_items(store, cart)
-    return JsonResponse({"ok": True, "cart": _serialize_cart(items, subtotal)})
+    return JsonResponse({
+        "ok": True,
+        "cart": _serialize_cart(items, subtotal),
+        "checkout_idempotency_key": _checkout_key(request, store_id),
+    })
 
 
 @login_required
@@ -769,14 +792,27 @@ def checkout(request, store_id):
         return redirect("pos:home", store_id=store.id)
 
     items = []
+    valid_cart = {}
+    cart_has_invalid_items = False
     for barcode, qty in cart.items():
         try:
             variant = get_variant_by_barcode(barcode)
-        except Exception:
+        except NotFoundError:
+            cart_has_invalid_items = True
             continue
         if variant.store_id != store.id:
+            cart_has_invalid_items = True
             continue
         items.append({"variant": variant, "qty": qty})
+        valid_cart[variant.barcode] = qty
+
+    if cart_has_invalid_items:
+        _set_cart(request, store_id, valid_cart)
+        messages.error(
+            request,
+            "Корзина изменилась: недоступные позиции удалены, продажа не проведена. Проверьте состав и повторите оплату.",
+        )
+        return redirect("pos:home", store_id=store.id)
 
     if not items:
         messages.error(request, "В корзине нет подходящих товаров")
@@ -784,12 +820,14 @@ def checkout(request, store_id):
 
     methods = request.POST.getlist("payment_method")
     amounts = request.POST.getlist("payment_amount")
-    if len(methods) != len(amounts):
+    received_amounts = request.POST.getlist("payment_received")
+    if len(methods) != len(amounts) or (received_amounts and len(methods) != len(received_amounts)):
         messages.error(request, "Некорректные данные оплаты")
         return redirect("pos:home", store_id=store.id)
     payments = []
-    for method, amount_raw in zip(methods, amounts):
-        if not method and not amount_raw:
+    for index, (method, amount_raw) in enumerate(zip(methods, amounts)):
+        received_raw = received_amounts[index].strip() if received_amounts else ""
+        if not method and not amount_raw and not received_raw:
             continue
         try:
             amount = Decimal(amount_raw)
@@ -799,9 +837,19 @@ def checkout(request, store_id):
         if not amount.is_finite() or amount < 0:
             messages.error(request, "Некорректная сумма оплаты")
             return redirect("pos:home", store_id=store.id)
-        if amount == 0:
-            continue
-        payments.append({"method": method, "amount": amount})
+        payment = {"method": method, "amount": amount}
+        if received_raw:
+            try:
+                received = Decimal(received_raw)
+            except (InvalidOperation, TypeError):
+                messages.error(request, "Некорректная принятая сумма наличных")
+                return redirect("pos:home", store_id=store.id)
+            if not received.is_finite() or received < 0:
+                messages.error(request, "Некорректная принятая сумма наличных")
+                return redirect("pos:home", store_id=store.id)
+            payment["received"] = received
+        if amount != 0 or "received" in payment:
+            payments.append(payment)
 
     discount_type = request.POST.get("discount_type") or None
     discount_value_raw = request.POST.get("discount_value", "").strip()
@@ -841,7 +889,26 @@ def open_cashdesk_view(request, store_id):
     store = _resolve_store(request, store_id)
     require_store_permission(request.user, store, "pos.cashdesk.open")
     try:
-        open_cash_desk(store=store, actor=request.user)
+        pin_authenticated = request.session.get("pin_authenticated_user_id") == request.user.pk
+        if pin_authenticated:
+            cashier = request.user
+        else:
+            cashier = authenticate_cashier_for_store(
+                profile_id=request.POST.get("cashier_id"),
+                store=store,
+                pin=request.POST.get("cashier_pin", ""),
+                actor=request.user,
+            )
+            if cashier is None:
+                messages.error(request, "Не удалось подтвердить кассира. Проверьте PIN или обратитесь к администратору.")
+                return redirect("pos:home", store_id=store.id)
+
+        open_cash_desk(store=store, actor=cashier)
+        if cashier.pk != request.user.pk:
+            login(request, cashier, backend="django.contrib.auth.backends.ModelBackend")
+            request.session.pop("pin_authenticated_user_id", None)
+        request.session["active_store_id"] = store.id
+        _set_cart(request, store.id, {})
         messages.success(request, "Касса открыта")
     except Exception as exc:
         messages.error(request, str(exc))
@@ -873,7 +940,9 @@ def receipt_detail(request, store_id, receipt_id):
     require_store_permission(request.user, store, "pos.sale.create")
 
     receipt = get_object_or_404(SaleReceipt, pk=receipt_id, store=store)
-    items = receipt.items.select_related("variant", "variant__product", "variant__color", "variant__size")
+    items = receipt.items.select_related(
+        "variant", "variant__product", "variant__color", "variant__print_pattern", "variant__size"
+    ).prefetch_related("variant__additional_colors")
     refunded_qty_map = {
         row["sale_item_id"]: row["qty"]
         for row in RefundItem.objects.filter(sale_item__receipt=receipt)

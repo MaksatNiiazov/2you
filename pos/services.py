@@ -346,14 +346,33 @@ def create_sale(*, store, cashier, payments, items, discount_type=None, discount
 
     normalized_payments = []
     payment_total = Decimal("0")
-    for entry in payments or []:
+    remaining_to_pay = _quantize_money(total_amount)
+    payment_entries = list(payments or [])
+    # Cash tenders are applied first; card/QR then automatically cover the balance.
+    payment_entries = [
+        entry for entry in payment_entries
+        if _normalize_payment_method(entry.get("method") or entry.get("payment_method")) == SalePayment.PaymentMethod.CASH
+    ] + [
+        entry for entry in payment_entries
+        if _normalize_payment_method(entry.get("method") or entry.get("payment_method")) != SalePayment.PaymentMethod.CASH
+    ]
+    for entry in payment_entries:
         method = _normalize_payment_method(entry.get("method") or entry.get("payment_method"))
         raw_amount = entry.get("amount")
         if raw_amount is None:
             raise ConflictError('Не указана сумма оплаты.')
         amount = _quantize_money(raw_amount)
-        if amount <= 0:
-            raise ConflictError('Сумма оплаты должна быть больше нуля.')
+        if method == SalePayment.PaymentMethod.CASH and entry.get("received") is not None:
+            received = _quantize_money(entry["received"])
+            expected_amount = min(received, remaining_to_pay)
+            if amount != expected_amount:
+                raise ConflictError('Сумма наличных не совпадает с суммой к зачету.')
+            amount = expected_amount
+        if amount > remaining_to_pay:
+            raise ConflictError('Сумма оплаты превышает остаток к оплате.')
+        if amount == 0:
+            continue
+        remaining_to_pay = _quantize_money(remaining_to_pay - amount)
         payment_total += amount
         normalized_payments.append({"method": method, "amount": amount})
 

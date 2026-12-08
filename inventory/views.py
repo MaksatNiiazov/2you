@@ -100,7 +100,9 @@ def session_detail(request, store_id, session_id):
         raise PermissionDenied("Missing inventory permissions")
 
     session = get_object_or_404(InventorySession, pk=session_id, store=store)
-    items = session.items.select_related("variant", "variant__product", "variant__color", "variant__size")
+    items = session.items.select_related(
+        "variant", "variant__product", "variant__color", "variant__print_pattern", "variant__size"
+    ).prefetch_related("variant__additional_colors")
     page_obj, page_size, page_sizes, query_params = paginate_queryset(request, items)
     page_numbers = build_page_window(page_obj)
     can_scan = user_has_store_permission(request.user, store, "inventory.session.start")
@@ -150,7 +152,8 @@ def session_lookup(request, store_id, session_id):
                 {
                     "id": variant.id,
                     "product": variant.product.name,
-                    "color": variant.color.name,
+                    "color": variant.color_label,
+                    "print": variant.print_label,
                     "size": variant.size.name,
                     "barcode": variant.barcode,
                     "barcode_display": barcode_display,

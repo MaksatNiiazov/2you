@@ -6,7 +6,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 
-from accounts.services import create_user_account, seed_roles
+from accounts.services import bootstrap_first_superuser, seed_roles
 from audit.services import log_action
 from catalog.services import create_color, create_product, create_size, create_variant
 from core.models import Business
@@ -25,10 +25,12 @@ def initialize_demo():
         return False
     if get_user_model().objects.filter(username="demo").exists():
         raise ValueError("Пользователь demo уже существует; существующая учётная запись не изменена.")
-    user = create_user_account(username="demo", email="", password=password, first_name="Демо", actor=None)
-    user.is_staff = True
-    user.is_superuser = True
-    user.save(update_fields=["is_staff", "is_superuser"])
+    user = bootstrap_first_superuser(
+        username="demo",
+        email="",
+        password=password,
+        first_name="Демо",
+    )
     log_action(user, "demo.initialize", user, after={"local_demo": True})
     business = create_business(name="2YOU · Демо", actor=user)
     store, warehouse = create_store(business=business, name="Центральный", address="Бишкек · демонстрационный магазин", actor=user)

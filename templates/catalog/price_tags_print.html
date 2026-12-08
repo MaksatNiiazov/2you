@@ -5,17 +5,14 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Ценники — предпросмотр</title>
-    <link rel="stylesheet" href="{% static 'app.css' %}" />
+    <title>Термоэтикетки — предпросмотр</title>
+    <link rel="stylesheet" href="{% static 'app.css' %}?v=20261012-thermal-label-preview-1" />
     {% localize off %}
     <style>
         :root {
             --label-width: {{ settings.width_mm }}mm;
             --label-height: {{ settings.height_mm }}mm;
-            --label-gap: {{ settings.gap_mm }}mm;
-            --page-margin: {{ settings.margin_mm }}mm;
-            --page-width: 210mm;
-            --page-height: 297mm;
+            --label-offset-x: 0mm;
             --label-padding: {{ settings.label_padding_mm }}mm;
             --content-gap: {{ settings.content_gap_mm }}mm;
             --font-name: {{ typography.sizes.name }}pt;
@@ -36,13 +33,13 @@
         }
         body {
             margin: 0;
-            font-family: 'IBM Plex Sans', 'Manrope', sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
             color: var(--text);
             background: var(--bg);
         }
         @page {
-            size: A4;
-            margin: {{ settings.margin_mm }}mm;
+            size: {{ settings.width_mm }}mm {{ settings.height_mm }}mm;
+            margin: 0;
         }
         .toolbar {
             position: sticky;
@@ -64,93 +61,54 @@
             font-size: 12px;
             color: var(--text-muted);
         }
-        .toolbar-actions {
-            display: flex;
-            gap: 8px;
-            align-items: center;
+        .toolbar-note {
+            margin-top: 4px;
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+        .print-offset-control {
+            display: grid;
+            gap: 4px;
+            color: var(--text-muted);
+            font-size: 11px;
+            font-weight: 650;
+        }
+        .print-offset-control small {
+            font-size: 10px;
+            font-weight: 400;
+        }
+        #print-offset-x {
+            width: 84px;
+            min-height: 34px;
+            padding: 6px 9px;
+            text-align: right;
         }
         .preview {
             padding: 18px;
-            display: grid;
-            gap: 18px;
-            justify-content: center;
-        }
-        .page {
-            width: var(--page-width);
-            height: var(--page-height);
-            background: var(--surface);
-            border: 1px solid var(--border);
-            box-shadow: var(--shadow-md);
-            padding: var(--page-margin);
-            page-break-after: always;
-        }
-        .page.is-hidden {
-            display: none;
-        }
-        .sheet {
-            width: 100%;
-            height: 100%;
-            display: grid;
-            grid-template-columns: repeat({{ layout.css_columns }}, var(--label-width));
-            grid-auto-rows: var(--label-height);
-            gap: var(--label-gap);
-            align-content: start;
-            justify-content: start;
-        }
-        .label {
-            border: 1px solid var(--border);
-            padding: var(--label-padding);
             display: flex;
             flex-direction: column;
-            gap: var(--content-gap);
-            break-inside: avoid;
-            page-break-inside: avoid;
+            align-items: center;
+            gap: 14px;
         }
-        .store {
-            font-size: var(--font-store);
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            color: var(--text-muted);
+        .thermal-label-card {
+            padding: 8px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            box-shadow: var(--shadow-md);
         }
-        .name {
-            font-weight: 700;
-            font-size: var(--font-name);
-            line-height: 1.1;
+        .thermal-label-page {
+            width: var(--label-width);
+            height: var(--label-height);
+            overflow: hidden;
+            background: #ffffff;
         }
-        .variant {
-            font-size: var(--font-variant);
-            color: var(--text-muted);
-        }
-        .price-line {
-            display: inline-flex;
-            gap: 4px;
-            align-items: baseline;
-            justify-content: center;
-            margin-top: auto;
-        }
-        .price {
-            font-weight: 800;
-            font-size: var(--font-price);
-        }
-        .currency {
-            font-size: var(--font-currency);
-            text-transform: uppercase;
-            color: var(--text-muted);
-        }
-        .barcode-img {
-            width: var(--barcode-width);
-            height: var(--barcode-height);
-            object-fit: contain;
-            margin: 0 auto;
-            display: block;
-        }
-        .barcode-text {
-            font-size: var(--font-barcode);
-            text-align: center;
-            letter-spacing: 0.12em;
-            white-space: nowrap;
+        .thermal-label-page .price-tag-label {
+            transform: translateX(var(--label-offset-x));
+            transform-origin: top left;
         }
         .empty {
+            width: min(100%, 520px);
             padding: 32px;
             text-align: center;
             color: var(--text-muted);
@@ -159,48 +117,38 @@
             border: 1px dashed var(--border);
         }
         @media print {
-            @page {
-                size: auto;
-                margin: 0;
-            }
             body {
+                margin: 0;
                 background: #ffffff;
             }
-            .toolbar {
+            .toolbar,
+            .empty {
                 display: none;
             }
             .preview {
+                display: block;
                 padding: 0;
-                display: block;
             }
-            .page {
-                border: none;
-                box-shadow: none;
-                margin: 0;
-                width: auto;
-                height: auto;
-                padding: 0;
-                page-break-after: auto;
-                break-after: auto;
-            }
-            .page.is-hidden {
-                display: block;
-            }
-            .sheet {
-                display: block;
-                width: auto;
-                height: auto;
-            }
-            .label {
+            .thermal-label-card {
                 width: var(--label-width);
                 height: var(--label-height);
                 margin: 0;
-                page-break-after: always;
-                break-after: page;
+                padding: 0;
+                border: 0;
+                border-radius: 0;
+                box-shadow: none;
+                break-inside: avoid;
+                page-break-inside: avoid;
             }
-            .label:last-child {
-                page-break-after: auto;
-                break-after: auto;
+            .thermal-label-card:not(:last-child) {
+                break-after: page;
+                page-break-after: always;
+            }
+            .thermal-label-page,
+            .price-tag-label {
+                width: var(--label-width);
+                height: var(--label-height);
+                margin: 0;
             }
         }
     </style>
@@ -216,111 +164,85 @@
 <body>
 <div class="toolbar">
     <div>
-        <div class="toolbar-title">Предпросмотр ценников</div>
+        <div class="toolbar-title">Предпросмотр термоэтикеток</div>
         <div class="toolbar-meta">
-            {{ settings.width_mm }}×{{ settings.height_mm }} мм · {{ total_labels }} шт · {{ store.name }}
+            {{ total_labels }} наклеек · {{ settings.width_mm }}×{{ settings.height_mm }} мм · {{ store.name }}
             {% if selected_template %}
                 · шаблон: {{ selected_template.name }}
             {% endif %}
         </div>
+        <div class="toolbar-note">Каждая наклейка печатается отдельно. Перед печатью выберите термопринтер и такой же размер носителя.</div>
     </div>
     <div class="toolbar-actions">
-        <button class="btn btn-secondary" id="prev-page" type="button">Назад</button>
-        <span class="toolbar-meta" id="page-indicator">1 / 1</span>
-        <button class="btn btn-secondary" id="next-page" type="button">Вперед</button>
-        <button class="btn" id="print-button" type="button">Печать</button>
+        <label class="print-offset-control" for="print-offset-x">
+            <span>Сдвиг по горизонтали, мм</span>
+            <input id="print-offset-x" type="number" min="-10" max="10" step="0.5" value="0" aria-describedby="print-offset-help" />
+            <small id="print-offset-help">− влево · + вправо</small>
+        </label>
+        <button class="btn" id="print-button" type="button" {% if not labels %}disabled{% endif %}>Печатать наклейки</button>
     </div>
 </div>
 
 <div class="preview" id="preview">
-    {% if pages %}
-        {% for page in pages %}
-            <div class="page" data-page="{{ page.number }}">
-                <div class="sheet">
-                    {% for label in page.labels %}
-                        <div class="label">
-                            {% if settings.show_store_name %}
-                                <div class="store">{{ store.name }}</div>
-                            {% endif %}
-                            {% if settings.show_product_name %}
-                                <div class="name">{{ label.variant.product.name }}</div>
-                            {% endif %}
-                            {% if settings.show_variant %}
-                                <div class="variant">{{ label.variant.color.name }} / {{ label.variant.size.name }}</div>
-                            {% endif %}
-                            {% if settings.show_barcode_image and label.barcode_image %}
-                                <img class="barcode-img" src="{{ label.barcode_image }}" alt="Barcode" />
-                            {% endif %}
-                            {% if settings.show_barcode_text %}
-                                <div class="barcode-text">{{ label.barcode_display }}</div>
-                            {% endif %}
-                            {% if settings.show_price %}
-                                <div class="price-line">
-                                    <span class="price">{{ label.variant.sell_price }}</span>
-                                    {% if settings.show_currency %}
-                                        <span class="currency">{{ currency_label }}</span>
-                                    {% endif %}
-                                </div>
-                            {% endif %}
-                        </div>
-                    {% endfor %}
+    {% if labels %}
+        {% for label in labels %}
+            <div class="thermal-label-card">
+                <div class="thermal-label-page">
+                    {% include "catalog/_price_tag_label.html" with store=store label=label settings=settings currency_label=currency_label only %}
                 </div>
             </div>
         {% endfor %}
     {% else %}
-        <div class="empty">
-            {% if total_labels %}
-                Размер ценника не помещается на страницу. Уменьшите размер или отступы.
-            {% else %}
-                Нет товаров для печати.
-            {% endif %}
-        </div>
+        <div class="empty">Нет товаров для печати. Добавьте товары и количество в список ценников.</div>
     {% endif %}
 </div>
 
+<script src="{% static 'price_tag_label.js' %}?v=20261012-1"></script>
 <script>
     (function () {
-        const pages = Array.from(document.querySelectorAll('.page'));
-        const prevBtn = document.getElementById('prev-page');
-        const nextBtn = document.getElementById('next-page');
-        const indicator = document.getElementById('page-indicator');
         const printBtn = document.getElementById('print-button');
+        const offsetInput = document.getElementById('print-offset-x');
+        const offsetStorageKey = 'catalog.price-tags.print-offset-x';
         const logUrl = "{% url 'catalog:price_tags_print_log' store.id %}";
-        let current = 0;
         let logged = false;
 
-        function updatePager() {
-            if (!pages.length) {
-                if (indicator) {
-                    indicator.textContent = '0 / 0';
+        function applyPrintOffset(rawValue, persist = true) {
+            const parsed = Number.parseFloat(rawValue);
+            if (!Number.isFinite(parsed)) {
+                return false;
+            }
+            const bounded = Math.min(10, Math.max(-10, parsed));
+            const value = Math.round(bounded * 2) / 2;
+            const normalized = Object.is(value, -0) ? 0 : value;
+            offsetInput.value = String(normalized);
+            document.documentElement.style.setProperty('--label-offset-x', `${normalized}mm`);
+            if (persist) {
+                try {
+                    localStorage.setItem(offsetStorageKey, String(normalized));
+                } catch (error) {
+                    // Keep the current print adjustment even when browser storage is unavailable.
                 }
-                if (prevBtn) {
-                    prevBtn.disabled = true;
-                }
-                if (nextBtn) {
-                    nextBtn.disabled = true;
-                }
-                if (printBtn) {
-                    printBtn.disabled = true;
-                }
-                return;
             }
-            pages.forEach((page, index) => {
-                page.classList.toggle('is-hidden', index !== current);
-            });
-            if (indicator) {
-                indicator.textContent = `${current + 1} / ${pages.length}`;
-            }
-            if (prevBtn) {
-                prevBtn.disabled = current === 0;
-            }
-            if (nextBtn) {
-                nextBtn.disabled = current === pages.length - 1;
-            }
-            if (printBtn) {
-                printBtn.disabled = false;
-            }
+            return true;
         }
+
+        try {
+            const savedOffset = localStorage.getItem(offsetStorageKey);
+            applyPrintOffset(savedOffset === null ? offsetInput.value : savedOffset, false);
+        } catch (error) {
+            applyPrintOffset(offsetInput.value, false);
+        }
+
+        offsetInput.addEventListener('input', () => {
+            if (offsetInput.value !== '' && offsetInput.value !== '-') {
+                applyPrintOffset(offsetInput.value);
+            }
+        });
+        offsetInput.addEventListener('change', () => {
+            if (!applyPrintOffset(offsetInput.value)) {
+                applyPrintOffset('0');
+            }
+        });
 
         function getCookie(name) {
             const value = `; ${document.cookie}`;
@@ -347,27 +269,17 @@
             });
         }
 
-        if (prevBtn) {
-            prevBtn.addEventListener('click', () => {
-                current = Math.max(0, current - 1);
-                updatePager();
-            });
-        }
-        if (nextBtn) {
-            nextBtn.addEventListener('click', () => {
-                current = Math.min(pages.length - 1, current + 1);
-                updatePager();
-            });
-        }
+        window.fitPriceTagLabels?.(document);
         if (printBtn) {
             printBtn.addEventListener('click', () => {
                 logPrint();
                 window.print();
             });
         }
-        window.addEventListener('beforeprint', logPrint);
-
-        updatePager();
+        window.addEventListener('beforeprint', () => {
+            window.fitPriceTagLabels?.(document);
+            logPrint();
+        });
     })();
 </script>
 </body>

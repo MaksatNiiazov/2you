@@ -4,6 +4,7 @@ from unfold.admin import ModelAdmin
 from catalog.models import (
     BarcodeSequence,
     Color,
+    PrintPattern,
     PriceHistory,
     Product,
     ProductColorImage,
@@ -16,6 +17,7 @@ from catalog.services import (
     create_color,
     create_color_image,
     create_color_image_set,
+    create_print_pattern,
     create_product,
     create_product_image,
     create_size,
@@ -29,6 +31,7 @@ from catalog.services import (
     update_product,
     update_product_image,
     update_purchase_price,
+    update_print_pattern,
     update_sell_price,
     update_size,
     update_variant_status,
@@ -40,9 +43,10 @@ from core.admin_utils import BusinessScopedAdminMixin
 class ColorAdmin(BusinessScopedAdminMixin, ModelAdmin):
     required_permission = "catalog.variant.manage"
     business_field = "business"
-    list_display = ("id", "name", "business", "code")
-    list_filter = ("business",)
+    list_display = ("id", "name", "business", "code", "is_component")
+    list_filter = ("business", "is_component")
     search_fields = ("id", "name", "code")
+    readonly_fields = ("is_component",)
 
     def save_model(self, request, obj, form, change):
         if not change:
@@ -60,6 +64,29 @@ class ColorAdmin(BusinessScopedAdminMixin, ModelAdmin):
                 code=form.cleaned_data.get("code"),
                 actor=request.user,
             )
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(PrintPattern)
+class PrintPatternAdmin(BusinessScopedAdminMixin, ModelAdmin):
+    required_permission = "catalog.variant.manage"
+    business_field = "business"
+    list_display = ("id", "name", "business")
+    list_filter = ("business",)
+    search_fields = ("id", "name")
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            pattern = create_print_pattern(
+                business=form.cleaned_data["business"],
+                name=form.cleaned_data["name"],
+                actor=request.user,
+            )
+            obj.pk = pattern.pk
+        else:
+            update_print_pattern(print_pattern=obj, name=form.cleaned_data.get("name"), actor=request.user)
 
     def has_delete_permission(self, request, obj=None):
         return False
@@ -130,16 +157,26 @@ class ProductAdmin(BusinessScopedAdminMixin, ModelAdmin):
 class ProductVariantAdmin(BusinessScopedAdminMixin, ModelAdmin):
     required_permission = "catalog.variant.manage"
     business_field = "store__business"
-    list_display = ("id", "product", "color", "size", "store", "barcode", "sell_price", "on_hand_qty", "is_active")
+    list_display = ("id", "product", "article", "color_label", "print_pattern", "size", "store", "barcode", "sell_price", "on_hand_qty", "is_active")
     list_filter = ("store", "is_active")
-    search_fields = ("id", "barcode", "product__name")
+    search_fields = ("id", "barcode", "article", "product__name", "color__name", "additional_colors__name", "print_pattern__name")
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "color":
+            kwargs["queryset"] = Color.objects.filter(is_component=True)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        if db_field.name == "additional_colors":
+            kwargs["queryset"] = Color.objects.filter(is_component=True)
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
 
     def get_readonly_fields(self, request, obj=None):
         fields = list(super().get_readonly_fields(request, obj))
         if "on_hand_qty" not in fields:
             fields.append("on_hand_qty")
         if obj:
-            for field in ("barcode", "store", "product", "color", "size"):
+            for field in ("barcode", "article", "source_name", "minimum_sell_price", "source_data", "store", "product", "color", "additional_colors", "print_pattern", "size"):
                 if field not in fields:
                     fields.append(field)
         return fields
@@ -150,6 +187,8 @@ class ProductVariantAdmin(BusinessScopedAdminMixin, ModelAdmin):
                 store=form.cleaned_data["store"],
                 product=form.cleaned_data["product"],
                 color=form.cleaned_data["color"],
+                colors=[form.cleaned_data["color"], *form.cleaned_data.get("additional_colors", [])],
+                print_pattern=form.cleaned_data.get("print_pattern"),
                 size=form.cleaned_data["size"],
                 sell_price=form.cleaned_data["sell_price"],
                 purchase_price=form.cleaned_data.get("purchase_price"),

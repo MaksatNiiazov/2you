@@ -61,7 +61,7 @@
         {% for item in low_stock_items %}
             <div class="alert-row">
                 <div>
-                    <div class="alert-title">{{ item.product.name }} — {{ item.color.name }} / {{ item.size.name }}</div>
+                                    <div class="alert-title">{{ item.product.name }} — {{ item.color_label }}{% if item.print_label %} · Принт: {{ item.print_label }}{% endif %} / {{ item.size.name }}</div>
                     <div class="help-text">{{ item.store.name }}</div>
                 </div>
                 {% if item.on_hand_qty == 0 %}

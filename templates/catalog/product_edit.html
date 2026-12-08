@@ -112,9 +112,10 @@
                 <table class="table">
                 <thead>
                     <tr>
-                        <th>Цвет</th>
+                        <th>Цвета</th>
+                        <th>Принт</th>
                         <th>Размер</th>
-                        <th>Штрихкод</th>
+                        <th>Штрихкод <span class="variant-column-note">автоматически</span></th>
                         <th>Цена продажи</th>
                         {% if can_view_purchase %}
                             <th>Цена закупки</th>
@@ -128,13 +129,14 @@
                         <tr id="variant-{{ form.variant_id.value }}">
                             <td>
                                 {{ form.variant_id }}
-                                {{ form.color }}
+                                {{ form.colors }}
                             </td>
+                            <td>{{ form.print_pattern }}</td>
                             <td>{{ form.size }}</td>
                             <td>{{ form.barcode }}</td>
                             <td>{{ form.sell_price }}</td>
-                            {% if can_edit_purchase %}
-                                <td>{{ form.purchase_price }}</td>
+                            {% if can_view_purchase %}
+                                <td>{% if can_edit_purchase %}{{ form.purchase_price }}{% else %}{{ form.initial.purchase_price|default:"—" }}{% endif %}</td>
                             {% endif %}
                             <td>
                                 <label>
@@ -154,18 +156,20 @@
                 </table>
             </div>
                 <button class="btn btn-secondary" type="button" onclick="addFormRow('variants', 'variants-body', 'variants-empty')">Добавить вариант</button>
-            <p class="help-text">Удаление возможно только при нулевом остатке.</p>
+            <p class="help-text">У нового варианта штрихкод создастся автоматически, а цены скопируются из первого варианта. Удаление возможно только при нулевом остатке.</p>
+            <p class="help-text">Для сочетания выберите несколько цветов через Ctrl (Windows) или ⌘ (Mac). Принт задаётся отдельно.</p>
             <template id="variants-empty">
                 <tr>
                     <td>
                         {{ variant_formset.empty_form.variant_id }}
-                        {{ variant_formset.empty_form.color }}
+                        {{ variant_formset.empty_form.colors }}
                     </td>
+                    <td>{{ variant_formset.empty_form.print_pattern }}</td>
                     <td>{{ variant_formset.empty_form.size }}</td>
-                    <td>{{ variant_formset.empty_form.barcode }}</td>
+                    <td>{{ variant_formset.empty_form.barcode }}<span class="variant-barcode-help">Создастся при сохранении</span></td>
                     <td>{{ variant_formset.empty_form.sell_price }}</td>
-                    {% if can_edit_purchase %}
-                        <td>{{ variant_formset.empty_form.purchase_price }}</td>
+                    {% if can_view_purchase %}
+                        {% if can_edit_purchase %}<td>{{ variant_formset.empty_form.purchase_price }}</td>{% else %}<td>—</td>{% endif %}
                     {% endif %}
                     <td>
                         <label>
@@ -186,7 +190,8 @@
             <table class="table">
                 <thead>
                     <tr>
-                        <th>Цвет</th>
+                        <th>Цвета</th>
+                        <th>Принт</th>
                         <th>Размер</th>
                         <th>Штрихкод</th>
                         <th>Цена продажи</th>
@@ -199,7 +204,8 @@
                 <tbody>
                     {% for variant in variants %}
                         <tr>
-                            <td>{{ variant.color.name }}</td>
+                            <td>{{ variant.color_label }}</td>
+                            <td>{{ variant.print_label|default:"—" }}</td>
                             <td>{{ variant.size.name }}</td>
                             <td>{{ variant.barcode }}</td>
                             <td>{{ variant.sell_price }}</td>
@@ -312,6 +318,24 @@
                 return;
             }
             target.appendChild(wrapper.firstElementChild);
+            if (prefix === 'variants') {
+                const newRow = target.lastElementChild;
+                const sourceRow = Array.from(target.querySelectorAll('tr')).find((row) => {
+                    if (row === newRow) return false;
+                    const deleted = row.querySelector('input[name$="DELETE"]');
+                    const color = row.querySelector('select[name$="color"]');
+                    const price = row.querySelector('input[name$="sell_price"]');
+                    return (!deleted || !deleted.checked) && color && color.value && price && price.value;
+                });
+                if (sourceRow) {
+                    const sourceSell = sourceRow.querySelector('input[name$="sell_price"]');
+                    const newSell = newRow.querySelector('input[name$="sell_price"]');
+                    if (sourceSell && newSell) newSell.value = sourceSell.value;
+                    const sourcePurchase = sourceRow.querySelector('input[name$="purchase_price"]');
+                    const newPurchase = newRow.querySelector('input[name$="purchase_price"]');
+                    if (sourcePurchase && newPurchase) newPurchase.value = sourcePurchase.value;
+                }
+            }
             totalInput.value = total + 1;
         }
         window.addFormRow = addFormRow;

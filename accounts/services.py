@@ -1,7 +1,11 @@
+from datetime import timedelta
+
+from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from django.db.models import Q
+from django.utils import timezone
 
 from audit.services import log_action
 from core.exceptions import PermissionDenied
@@ -586,6 +590,147 @@ def update_employee_profile(*, profile, default_store=_UNSET, stores=_UNSET, tel
     return profile
 
 
+CASHIER_PIN_MIN_LENGTH = 4
+CASHIER_PIN_MAX_LENGTH = 8
+CASHIER_PIN_MAX_ATTEMPTS = 5
+CASHIER_PIN_LOCKOUT = timedelta(minutes=15)
+
+
+def validate_cashier_pin(pin):
+    pin = str(pin or "")
+    if not pin.isascii() or not pin.isdigit() or not CASHIER_PIN_MIN_LENGTH <= len(pin) <= CASHIER_PIN_MAX_LENGTH:
+        raise ValueError("PIN должен содержать от 4 до 8 цифр.")
+    return pin
+
+
+@transaction.atomic
+def set_employee_cashier_pin(*, profile, pin, actor):
+    require_permission(actor, profile.business, "employees.manage")
+    profile = EmployeeProfile.objects.select_for_update().get(pk=profile.pk)
+    profile.cashier_pin_hash = make_password(validate_cashier_pin(pin))
+    profile.cashier_pin_failed_attempts = 0
+    profile.cashier_pin_locked_until = None
+    profile.save(update_fields=[
+        "cashier_pin_hash",
+        "cashier_pin_failed_attempts",
+        "cashier_pin_locked_until",
+        "updated_at",
+    ])
+    log_action(
+        actor,
+        "employee.cashier_pin.set",
+        profile,
+        after={"cashier_pin_configured": True},
+        business=profile.business,
+    )
+    return profile
+
+
+@transaction.atomic
+def clear_employee_cashier_pin(*, profile, actor):
+    require_permission(actor, profile.business, "employees.manage")
+    profile = EmployeeProfile.objects.select_for_update().get(pk=profile.pk)
+    was_configured = bool(profile.cashier_pin_hash)
+    profile.cashier_pin_hash = ""
+    profile.cashier_pin_failed_attempts = 0
+    profile.cashier_pin_locked_until = None
+    profile.save(update_fields=[
+        "cashier_pin_hash",
+        "cashier_pin_failed_attempts",
+        "cashier_pin_locked_until",
+        "updated_at",
+    ])
+    if was_configured:
+        log_action(
+            actor,
+            "employee.cashier_pin.clear",
+            profile,
+            before={"cashier_pin_configured": True},
+            after={"cashier_pin_configured": False},
+            business=profile.business,
+        )
+    return profile
+
+
+def get_cashiers_for_store(store):
+    from core.permissions import user_has_store_permission
+
+    profiles = (
+        EmployeeProfile.objects.filter(
+            business=store.business,
+            is_active=True,
+            user__is_active=True,
+        )
+        .exclude(cashier_pin_hash="")
+        .select_related("user")
+        .order_by("user__first_name", "user__last_name", "user__username")
+    )
+    eligible = []
+    for profile in profiles:
+        user = profile.user
+        if not user_has_store_permission(user, store, "pos.cashdesk.open"):
+            continue
+        if not user_has_store_permission(user, store, "pos.sale.create"):
+            continue
+        eligible.append(profile)
+    return eligible
+
+
+@transaction.atomic
+def authenticate_cashier_for_store(*, profile_id, store, pin, actor=None):
+    from core.permissions import user_has_store_permission
+    from core.utils import get_accessible_stores
+
+    profile = (
+        EmployeeProfile.objects.select_for_update()
+        .select_related("user")
+        .filter(pk=profile_id, business=store.business, is_active=True, user__is_active=True)
+        .first()
+    )
+    if profile is None or not profile.cashier_pin_hash:
+        return None
+
+    now = timezone.now()
+    if profile.cashier_pin_locked_until and profile.cashier_pin_locked_until > now:
+        return None
+
+    user = profile.user
+    if not get_accessible_stores(user).filter(pk=store.pk).exists():
+        return None
+    if not user_has_store_permission(user, store, "pos.cashdesk.open"):
+        return None
+    if not user_has_store_permission(user, store, "pos.sale.create"):
+        return None
+
+    pin_matches = False
+    try:
+        pin_matches = check_password(validate_cashier_pin(pin), profile.cashier_pin_hash)
+    except ValueError:
+        pass
+
+    if not pin_matches:
+        profile.cashier_pin_failed_attempts += 1
+        fields = ["cashier_pin_failed_attempts", "updated_at"]
+        if profile.cashier_pin_failed_attempts >= CASHIER_PIN_MAX_ATTEMPTS:
+            profile.cashier_pin_locked_until = now + CASHIER_PIN_LOCKOUT
+            fields.append("cashier_pin_locked_until")
+            log_action(
+                actor,
+                "employee.cashier_pin.locked",
+                profile,
+                after={"locked_until": profile.cashier_pin_locked_until.isoformat()},
+                business=profile.business,
+            )
+        profile.save(update_fields=fields)
+        return None
+
+    if profile.cashier_pin_failed_attempts or profile.cashier_pin_locked_until:
+        profile.cashier_pin_failed_attempts = 0
+        profile.cashier_pin_locked_until = None
+        profile.save(update_fields=["cashier_pin_failed_attempts", "cashier_pin_locked_until", "updated_at"])
+    return user
+
+
 @transaction.atomic
 def create_user_account(
     *,
@@ -598,13 +743,37 @@ def create_user_account(
     actor=None,
 ):
     User = get_user_model()
-    validate_password(password, User(username=username, email=email, first_name=first_name, last_name=last_name))
+    if password == "":
+        raise ValueError("Password must be non-empty or None for a PIN-only account.")
+    if password is not None:
+        validate_password(password, User(username=username, email=email, first_name=first_name, last_name=last_name))
     user = User.objects.create_user(username=username, email=email, password=password)
     user.first_name = first_name
     user.last_name = last_name
     user.is_active = is_active
     user.save(update_fields=["first_name", "last_name", "is_active"])
     log_action(actor, "user.create", user, after={"username": username})
+    return user
+
+
+@transaction.atomic
+def bootstrap_first_superuser(*, username, email, password, first_name="", last_name=""):
+    """Create the initial admin account once, before any superuser exists."""
+    User = get_user_model()
+    if User.objects.filter(is_superuser=True).exists():
+        raise ValueError("A superuser already exists; initial admin bootstrap is disabled.")
+    user = create_user_account(
+        username=username,
+        email=email,
+        password=password,
+        first_name=first_name,
+        last_name=last_name,
+        actor=None,
+    )
+    user.is_staff = True
+    user.is_superuser = True
+    user.save(update_fields=["is_staff", "is_superuser"])
+    log_action(user, "user.superuser.bootstrap", user, after={"username": username})
     return user
 
 

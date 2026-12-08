@@ -31,9 +31,13 @@ def validate_warehouse(store, warehouse):
 
 
 def validate_variant(store, variant):
+    color_components = [variant.color, *variant.additional_colors.all()]
+    attributes = [variant.product, variant.size, *color_components]
+    if variant.print_pattern_id:
+        attributes.append(variant.print_pattern)
     if variant.store_id != store.pk or any(
         related.business_id != store.business_id
-        for related in (variant.product, variant.color, variant.size)
+        for related in attributes
     ):
         raise BusinessMismatchError("Variant does not belong to store/business")
 
@@ -153,7 +157,7 @@ def create_transfer(*, source_store, destination_store, items, actor):
     source_map = {variant.id: variant for variant in variants if variant.id in normalized}
     destination_variants = [variant for variant in variants if variant.store_id == destination_store.pk]
     destination_map = {
-        (variant.product_id, variant.color_id, variant.size_id): variant
+        (variant.product_id, variant.variant_signature, variant.size_id): variant
         for variant in destination_variants
     }
 
@@ -165,7 +169,7 @@ def create_transfer(*, source_store, destination_store, items, actor):
         validate_variant(source_store, source_variant)
         if source_variant.on_hand_qty < qty:
             raise InsufficientStockError("Недостаточно товара на складе.")
-        key = (source_variant.product_id, source_variant.color_id, source_variant.size_id)
+        key = (source_variant.product_id, source_variant.variant_signature, source_variant.size_id)
         destination_variant = destination_map.get(key)
         if not destination_variant:
             raise NotFoundError("Нет соответствующего варианта в магазине назначения.")
