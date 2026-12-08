@@ -50,22 +50,21 @@
     </div>
 </div>
 
-<div class="card">
-    <h3>Изображения товара</h3>
+{% if product_images or color_sets %}
+<div class="grid two product-media-grid">
     {% if product_images %}
+    <section class="card product-media-card">
+        <h3>Изображения товара</h3>
         <div class="image-preview">
             {% for image in product_images %}
                 <img class="image-thumb" src="{{ image.image.url }}" alt="{{ product.name }}" />
             {% endfor %}
         </div>
-    {% else %}
-        <p class="help-text">Изображения не добавлены.</p>
+    </section>
     {% endif %}
-</div>
-
-<div class="card">
-    <h3>Изображения по цветам</h3>
     {% if color_sets %}
+    <section class="card product-media-card">
+        <h3>Изображения по цветам</h3>
         {% for color_set in color_sets %}
             <div class="mb-12">
                 <strong>{{ color_set.color.name }}</strong>
@@ -78,14 +77,23 @@
                 </div>
             </div>
         {% endfor %}
-    {% else %}
-        <p class="help-text">Изображения по цветам не добавлены.</p>
+    </section>
     {% endif %}
 </div>
+{% else %}
+<div class="card product-media-empty">
+    <div>
+        <h3>Фотографии товара</h3>
+        <p class="help-text">Пока нет общих фотографий и изображений по цветам.</p>
+    </div>
+    {% if can_manage_images %}<a class="btn btn-secondary" href="{% url 'catalog:product_edit' store.id product.id %}">Добавить фотографии</a>{% endif %}
+</div>
+{% endif %}
 
 <div class="card">
     <h3>Варианты</h3>
-    <table class="table">
+    <div class="table-wrap product-variants-table-wrap">
+    <table class="table product-variants-table">
         <thead>
             <tr>
                 <th>Цвета</th>
@@ -133,6 +141,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% include "components/pagination.html" %}
 </div>
 {% endblock %}

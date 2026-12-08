@@ -5,7 +5,7 @@
 
 {% block content %}
 <div class="card mb-16">
-    <form method="get" class="form">
+    <form method="get" class="form stock-filter-form">
         <div class="field">
             <label>Поиск (штрихкод или название)</label>
             <input type="text" name="q" value="{{ query }}" autocomplete="off" />
@@ -34,7 +34,8 @@
     <form method="post" action="{% url 'catalog:price_tags_bulk' store.id %}" class="form" id="stock-price-tags-form" target="_blank">
         {% csrf_token %}
         <input type="hidden" name="return_url" value="{{ request.get_full_path }}" />
-        <table class="table">
+        <div class="table-wrap stock-overview-table-wrap">
+        <table class="table stock-overview-table">
             <thead>
                 <tr>
                     <th><input type="checkbox" id="stock-select-all" {% if not can_print_labels %}disabled{% endif %} aria-label="Выбрать все" /></th>
@@ -52,7 +53,7 @@
                             <div class="product-group-heading">
                                 <div class="product-group-main">
                                     <strong class="product-group-title">{{ group.product.name }}</strong>
-                                    <span class="badge">{{ group.variants|length }} вариантов</span>
+                                    <span class="badge">Варианты: {{ group.variants|length }}</span>
                                     <span class="product-group-total">{{ group.total_stock }} шт. во всех выбранных магазинах</span>
                                 </div>
                             </div>
@@ -95,6 +96,7 @@
                 {% endfor %}
             </tbody>
         </table>
+        </div>
         {% if can_print_labels %}
             <div class="help-text">Выберите товары с остатком из текущего магазина. Предпросмотр откроется в новой вкладке.</div>
             <div class="help-text text-danger" id="stock-price-tags-error" role="alert" aria-live="polite" tabindex="-1" hidden>

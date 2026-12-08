@@ -30,7 +30,8 @@
         {% csrf_token %}
         <input type="hidden" name="return_url" value="{{ request.get_full_path }}" />
     {% endif %}
-    <table class="table">
+    <div class="table-wrap catalog-list-table-wrap">
+    <table class="table catalog-list-table">
         <thead>
             <tr>
                 {% if can_print_labels %}
@@ -52,7 +53,7 @@
                             <div class="product-group-main">
                                 <a class="product-group-title" href="{% url 'catalog:product_detail' selected_store.id group.product.id %}">{{ group.product.name }}</a>
                                 {% if not group.product.is_active %}<span class="badge warning">В архиве</span>{% endif %}
-                                <span class="badge">{{ group.variants|length }} вариантов</span>
+                                <span class="badge">Варианты: {{ group.variants|length }}</span>
                                 <span class="product-group-total">{{ group.total_stock }} шт. в магазине</span>
                             </div>
                             <a class="btn btn-secondary btn-xs" href="{% url 'catalog:product_edit' selected_store.id group.product.id %}">Редактировать товар</a>
@@ -93,6 +94,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% if can_print_labels %}
         <div class="help-text">Отметьте варианты с остатком в текущем магазине. Предпросмотр откроется в новой вкладке.</div>
         <div class="help-text text-danger" id="catalog-price-tags-error" role="alert" aria-live="polite" tabindex="-1" hidden>

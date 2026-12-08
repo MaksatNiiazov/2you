@@ -36,7 +36,7 @@
                         </td>
                         <td class="col-status">
                             <span class="badge {% if shipment.status == 'confirmed' %}success{% else %}warning{% endif %}">
-                                {{ shipment.get_status_display|default:shipment.status }}
+                                {% if shipment.status == "draft" %}Черновик{% elif shipment.status == "submitted" %}Ожидает подтверждения{% elif shipment.status == "confirmed" %}Подтверждено{% else %}{{ shipment.get_status_display|default:shipment.status }}{% endif %}
                             </span>
                         </td>
                         <td>

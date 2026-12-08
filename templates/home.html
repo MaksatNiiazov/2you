@@ -38,9 +38,9 @@
     {% endif %}
     {% if show_stock %}
         <div class="card home-kpi">
-            <div class="stat-label">Низкие остатки</div>
+            <div class="stat-label">Вариантов ниже порога</div>
             <div class="stat-value">{{ low_stock_count }}</div>
-            <div class="help-text">Порог: {{ low_stock_threshold }} шт.</div>
+            <div class="help-text">Остаток на вариант: {{ low_stock_threshold }} шт. и меньше</div>
         </div>
     {% endif %}
 </div>
@@ -50,8 +50,8 @@
 <div class="card mb-18 home-alerts-card">
     <div class="card-header">
         <div>
-            <h3>Низкие остатки</h3>
-            <div class="help-text">Порог: {{ low_stock_threshold }} шт.</div>
+            <h3>Варианты с низким остатком</h3>
+            <div class="help-text">Показаны варианты с остатком {{ low_stock_threshold }} шт. и меньше.</div>
         </div>
         {% if nav.warehouse and active_store %}
             <a class="btn btn-secondary" href="{% url 'warehouse:home' active_store.id %}">Открыть склад</a>
@@ -110,7 +110,7 @@
                             </span>
                             <span class="help-text">Остатки, движения, списания и перемещения.</span>
                         </span>
-                        <span class="home-row-action">Перейти</span>
+                        <span class="home-row-action">Открыть</span>
                     </a>
                 {% endif %}
                 {% if nav.purchases and active_store %}
@@ -124,7 +124,7 @@
                             </span>
                             <span class="help-text">Приемка товаров и подтверждение поставок.</span>
                         </span>
-                        <span class="home-row-action">Перейти</span>
+                        <span class="home-row-action">Открыть</span>
                     </a>
                 {% endif %}
             </div>
@@ -144,7 +144,7 @@
                             </span>
                             <span class="help-text">Товары, варианты, цены и ценники.</span>
                         </span>
-                        <span class="home-row-action">Перейти</span>
+                        <span class="home-row-action">Открыть</span>
                     </a>
                 {% endif %}
                 {% if nav.cash_history and active_store %}
@@ -158,7 +158,7 @@
                             </span>
                             <span class="help-text">Журнал продаж, возвратов и смен.</span>
                         </span>
-                        <span class="home-row-action">Перейти</span>
+                        <span class="home-row-action">Открыть</span>
                     </a>
                 {% endif %}
                 {% if nav.reports %}
@@ -172,7 +172,7 @@
                             </span>
                             <span class="help-text">Касса, прибыль, остатки, оплаты.</span>
                         </span>
-                        <span class="home-row-action">Перейти</span>
+                        <span class="home-row-action">Открыть</span>
                     </a>
                 {% endif %}
                 {% if nav.administration %}
@@ -186,7 +186,7 @@
                             </span>
                             <span class="help-text">Магазины, сотрудники и доступы.</span>
                         </span>
-                        <span class="home-row-action">Перейти</span>
+                        <span class="home-row-action">Открыть</span>
                     </a>
                 {% endif %}
             </div>

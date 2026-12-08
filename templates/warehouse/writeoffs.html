@@ -5,7 +5,7 @@
 
 {% block content %}
 <div class="card">
-    <form method="post" class="form">
+    <form method="post" class="form warehouse-operation-form">
         {% csrf_token %}
         <input type="hidden" name="action" value="add" />
         <div class="field">
@@ -29,7 +29,8 @@
         {% csrf_token %}
         <h3>Позиции для списания</h3>
         <p class="help-text">Чтобы удалить позицию, установите количество 0 и нажмите "Обновить".</p>
-        <table class="table">
+        <div class="table-wrap warehouse-operation-table-wrap">
+        <table class="table warehouse-operation-table">
             <thead>
                 <tr>
                     <th>Товар</th>
@@ -57,14 +58,15 @@
                 {% endfor %}
             </tbody>
         </table>
+        </div>
         <div class="field mt-12">
             <label>Причина списания</label>
             <textarea name="reason" rows="3" placeholder="Например: порча, истекший срок, пересортица"></textarea>
         </div>
         <div class="card-actions">
-            <button class="btn btn-secondary" name="action" value="update" type="submit">Обновить</button>
-            <button class="btn btn-secondary" name="action" value="clear" type="submit">Очистить</button>
-            <button class="btn btn-danger" name="action" value="confirm" type="submit" onclick="return confirm('Подтвердить списание?');">Подтвердить списание</button>
+            <button class="btn btn-secondary" name="action" value="update" type="submit" {% if not rows %}disabled{% endif %}>Обновить</button>
+            <button class="btn btn-secondary" name="action" value="clear" type="submit" {% if not rows %}disabled{% endif %}>Очистить</button>
+            <button class="btn btn-danger" name="action" value="confirm" type="submit" onclick="return confirm('Подтвердить списание?');" {% if not rows %}disabled{% endif %}>Подтвердить списание</button>
         </div>
     </form>
 </div>

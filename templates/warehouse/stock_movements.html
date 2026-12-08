@@ -37,7 +37,8 @@
 {% endif %}
 
 <div class="card">
-    <table class="table">
+    <div class="table-wrap movement-table-wrap">
+    <table class="table movement-table">
         <thead>
             <tr>
                 <th>Дата</th>
@@ -55,7 +56,7 @@
         <tbody>
             {% for movement in movements %}
                 <tr>
-                    <td>{{ movement.created_at }}</td>
+                    <td class="movement-date">{{ movement.created_at|date:"d.m.Y H:i" }}</td>
                     <td>{{ movement.variant.product.name }}</td>
                     <td>{{ movement.variant.color_label }}</td>
                     <td>{{ movement.variant.print_label|default:"—" }}</td>
@@ -70,8 +71,8 @@
                             <span class="badge">{{ movement.delta }}</span>
                         {% endif %}
                     </td>
-                    <td>{{ movement.get_reason_display }}</td>
-                    <td>{{ movement.ref_type }} #{{ movement.ref_id }}</td>
+                    <td class="movement-type">{% if movement.reason == "sale" %}Продажа{% elif movement.reason == "refund" %}Возврат{% elif movement.reason == "cancellation" %}Отмена чека{% elif movement.reason == "purchase" %}Поступление{% elif movement.reason == "inventory_adjust" %}Корректировка инвентаризации{% elif movement.reason == "correction" %}Ручная корректировка{% elif movement.reason == "write_off" %}Списание{% elif movement.reason == "transfer_out" %}Перемещение · расход{% elif movement.reason == "transfer_in" %}Перемещение · приход{% else %}{{ movement.get_reason_display }}{% endif %}</td>
+                    <td class="movement-reference">{% if movement.ref_type == "SaleReceipt" %}Продажа{% elif movement.ref_type == "Refund" %}Возврат{% elif movement.ref_type == "ReceiptCancellation" %}Отмена чека{% elif movement.ref_type == "IncomingShipment" %}Поступление{% elif movement.ref_type == "InventorySession" %}Инвентаризация{% elif movement.ref_type == "WriteOff" %}Списание{% elif movement.ref_type == "Transfer" %}Перемещение{% elif movement.ref_type == "Manual" %}Ручная корректировка{% else %}{{ movement.ref_type|default:"Операция" }}{% endif %}{% if movement.ref_id %} №{{ movement.ref_id }}{% endif %}</td>
                     <td>{{ movement.created_by }}</td>
                 </tr>
             {% empty %}
@@ -79,6 +80,7 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}
 </div>
 {% endblock %}

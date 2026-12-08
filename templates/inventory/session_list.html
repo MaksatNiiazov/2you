@@ -14,7 +14,8 @@
 {% endif %}
 
 <div class="card">
-    <table class="table">
+    <div class="table-wrap inventory-session-table-wrap">
+    <table class="table inventory-session-table">
         <thead>
             <tr>
                 <th>ID</th>
@@ -28,7 +29,7 @@
             {% for session in sessions %}
                 <tr>
                     <td>{{ session.id }}</td>
-                    <td><span class="badge">{{ session.status }}</span></td>
+                    <td><span class="badge">{% if session.status == "draft" %}Черновик{% elif session.status == "counting" %}Подсчёт{% elif session.status == "submitted" %}На проверке{% elif session.status == "accepted" %}Принято{% elif session.status == "rejected" %}Отклонено{% else %}{{ session.get_status_display|default:session.status }}{% endif %}</span></td>
                     <td>{{ session.created_by }}</td>
                     <td>{{ session.created_at }}</td>
                     <td>
@@ -36,10 +37,21 @@
                     </td>
                 </tr>
             {% empty %}
-                <tr><td colspan="5">Сессий нет.</td></tr>
+                <tr><td colspan="5">
+                    <div class="empty-state inventory-empty-state">
+                        <strong>Инвентаризаций пока нет</strong>
+                        {% if can_start %}
+                            <span>Начните сессию, чтобы сверить фактические остатки с учётными.</span>
+                            <span>Склад обновится только после проверки и принятия результатов.</span>
+                        {% else %}
+                            <span>Попросите администратора начать инвентаризацию.</span>
+                        {% endif %}
+                    </div>
+                </td></tr>
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}
 </div>
 {% endblock %}

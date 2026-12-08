@@ -23,27 +23,30 @@
         </div>
         <div class="help-text mt-8">Выбор применяется к добавлению позиций и подтверждению перемещения.</div>
     {% else %}
-        <div class="empty-state">Нет доступных магазинов для перемещения.</div>
+        <div class="empty-state transfer-no-destination" id="transfer-destination-hint">
+            <strong>Пока некуда перемещать товары</strong>
+            <span>Для перемещения добавьте второй магазин в разделе «Администрирование → Магазины».</span>
+        </div>
     {% endif %}
 </div>
 
 <div class="card">
-    <form method="post" class="form" id="transfer-add-form">
+    <form method="post" class="form warehouse-operation-form" id="transfer-add-form">
         {% csrf_token %}
         <input type="hidden" name="action" value="add" />
         <input type="hidden" name="destination_store" id="transfer-destination-hidden-add" value="{% if destination_store %}{{ destination_store.id }}{% endif %}" />
         <div class="field">
             <label>Поиск (штрихкод или название)</label>
-            <input type="text" name="barcode" autofocus autocomplete="off" data-lookup-url="{% url 'warehouse:lookup' store.id %}" id="transfer-barcode-input" />
+            <input type="text" name="barcode" autofocus autocomplete="off" data-lookup-url="{% url 'warehouse:lookup' store.id %}" id="transfer-barcode-input" {% if not destination_store %}disabled aria-describedby="transfer-destination-hint"{% endif %} />
             <div class="help-text text-danger is-hidden" id="transfer-lookup-error" role="alert"></div>
             <div class="lookup-results is-hidden" id="transfer-lookup-results"></div>
         </div>
         <div class="field">
             <label>Количество</label>
-            <input type="number" name="qty" value="1" min="1" />
+            <input type="number" name="qty" value="1" min="1" {% if not destination_store %}disabled{% endif %} />
         </div>
         <div class="card-actions">
-            <button class="btn" type="submit">Добавить</button>
+            <button class="btn" type="submit" {% if not destination_store %}disabled{% endif %}>Добавить</button>
         </div>
     </form>
 </div>
@@ -54,7 +57,8 @@
         <input type="hidden" name="destination_store" id="transfer-destination-hidden-manage" value="{% if destination_store %}{{ destination_store.id }}{% endif %}" />
         <h3>Позиции для перемещения</h3>
         <p class="help-text">Текущее направление: <strong id="transfer-current-destination">{{ destination_store.name|default:"не выбрано" }}</strong>.</p>
-        <table class="table">
+        <div class="table-wrap warehouse-operation-table-wrap">
+        <table class="table warehouse-operation-table">
             <thead>
                 <tr>
                     <th>Товар</th>
@@ -82,6 +86,7 @@
                 {% endfor %}
             </tbody>
         </table>
+        </div>
         <div class="card-actions">
             <button class="btn btn-secondary" name="action" value="update" type="submit">Обновить</button>
             <button class="btn btn-secondary" name="action" value="clear" type="submit">Очистить</button>
