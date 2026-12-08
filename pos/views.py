@@ -612,7 +612,7 @@ def variant_lookup(request, store_id):
     query = request.GET.get("q", "").strip()
     results = []
     if query:
-        variants = search_variants(store=store, query=query, limit=20).filter(product__is_active=True)
+        variants = search_variants(store=store, query=query, limit=None).filter(product__is_active=True)[:20]
         cart = _get_cart(request, store_id)
         for variant in variants:
             cart_qty = cart.get(variant.barcode, 0)

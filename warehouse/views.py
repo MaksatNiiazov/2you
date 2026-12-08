@@ -6,7 +6,7 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 
 from audit.models import StockMovement
-from catalog.models import ProductVariant
+from catalog.models import Product, ProductVariant
 from catalog.services import format_barcode_display, get_variant_by_barcode, search_variants
 from core.exceptions import PermissionDenied
 from core.models import Store
@@ -183,16 +183,32 @@ def stock_overview(request, store_id):
     )
 
     low_stock_threshold = settings.LOW_STOCK_THRESHOLD
-    page_obj, page_size, page_sizes, query_params = paginate_queryset(request, variants)
+    products = Product.objects.filter(variants__in=variants).distinct().order_by("name", "pk")
+    page_obj, page_size, page_sizes, query_params = paginate_queryset(request, products)
     page_numbers = build_page_window(page_obj)
-    rows = [
-        {
-            "variant": variant,
-            "barcode_display": format_barcode_display(variant.barcode) or variant.barcode,
-            "is_low": variant.on_hand_qty <= low_stock_threshold,
-        }
-        for variant in page_obj
-    ]
+    page_products = list(page_obj.object_list)
+    product_ids = [product.pk for product in page_products]
+    page_variants = variants.filter(product_id__in=product_ids).order_by(
+        "product__name",
+        "store__name",
+        "color__name",
+        "size__sort_order",
+        "size__name",
+    )
+    grouped_rows = {
+        product.pk: {"product": product, "variants": [], "total_stock": 0}
+        for product in page_products
+    }
+    for variant in page_variants:
+        group = grouped_rows[variant.product_id]
+        group["total_stock"] += variant.on_hand_qty
+        group["variants"].append(
+            {
+                "variant": variant,
+                "barcode_display": format_barcode_display(variant.barcode) or variant.barcode,
+                "is_low": variant.on_hand_qty <= low_stock_threshold,
+            }
+        )
     can_print_labels = user_has_store_permission(request.user, store, "catalog.price.manage")
 
     return render(
@@ -201,7 +217,7 @@ def stock_overview(request, store_id):
         {
             "store": store,
             "query": query,
-            "rows": rows,
+            "rows": list(grouped_rows.values()),
             "low_stock_threshold": low_stock_threshold,
             "can_print_labels": can_print_labels,
             "viewable_stores": viewable_stores,

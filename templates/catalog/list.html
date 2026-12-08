@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Каталог{% endblock %}
 {% block page_title %}Каталог{% endblock %}
-{% block page_subtitle %}Остатки и цены по вариантам{% endblock %}
+{% block page_subtitle %}Товары и их варианты с остатками и ценами{% endblock %}
 
 {% block content %}
 <div class="card">
@@ -36,38 +36,43 @@
                 {% if can_print_labels %}
                     <th><input type="checkbox" id="catalog-select-all" aria-label="Выбрать все товары с остатком" /></th>
                 {% endif %}
-                <th>Товар</th>
-                <th>Цвета</th>
-                <th>Принт</th>
+                <th>Вариант</th>
                 <th>Размер</th>
                 <th>Штрихкод</th>
                 <th>Цена</th>
                 <th>Остаток</th>
                 <th>Изображения</th>
-                <th>Действия</th>
             </tr>
         </thead>
         <tbody>
-            {% for row in rows %}
-                <tr>
-                        {% if can_print_labels %}
-                            <td>
-                                {% if row.variant.on_hand_qty > 0 %}
-                                    <input type="checkbox" name="selected" value="{{ row.variant.barcode }}" aria-label="Выбрать {{ row.variant.product.name }}, {{ row.variant.color_label }}, {{ row.variant.print_label }}, {{ row.variant.size.name }}" />
-                                    <input type="hidden" name="qty_{{ row.variant.barcode }}" value="{{ row.variant.on_hand_qty }}" />
-                                {% endif %}
-                            </td>
-                        {% endif %}
-                    <td>
-                        <a class="link" href="{% url 'catalog:product_detail' selected_store.id row.variant.product.id %}">
-                            {{ row.variant.product.name }}
-                        </a>
-                        {% if not row.variant.product.is_active %}
-                            <span class="badge warning">В архиве</span>
+            {% for group in rows %}
+                <tr class="product-group-row">
+                    <td class="product-group-cell" colspan="{% if can_print_labels %}7{% else %}6{% endif %}">
+                        <div class="product-group-heading">
+                            <div class="product-group-main">
+                                <a class="product-group-title" href="{% url 'catalog:product_detail' selected_store.id group.product.id %}">{{ group.product.name }}</a>
+                                {% if not group.product.is_active %}<span class="badge warning">В архиве</span>{% endif %}
+                                <span class="badge">{{ group.variants|length }} вариантов</span>
+                                <span class="product-group-total">{{ group.total_stock }} шт. в магазине</span>
+                            </div>
+                            <a class="btn btn-secondary btn-xs" href="{% url 'catalog:product_edit' selected_store.id group.product.id %}">Редактировать товар</a>
+                        </div>
+                    </td>
+                </tr>
+                {% for row in group.variants %}
+                <tr class="variant-detail-row">
+                    {% if can_print_labels %}
+                    <td class="variant-select-cell">
+                        {% if row.variant.on_hand_qty > 0 %}
+                            <input type="checkbox" name="selected" value="{{ row.variant.barcode }}" aria-label="Выбрать {{ group.product.name }}, {{ row.variant.color_label }}, {{ row.variant.print_label }}, {{ row.variant.size.name }}" />
+                            <input type="hidden" name="qty_{{ row.variant.barcode }}" value="{{ row.variant.on_hand_qty }}" />
                         {% endif %}
                     </td>
-                    <td>{{ row.variant.color_label }}</td>
-                    <td>{{ row.variant.print_label|default:"—" }}</td>
+                    {% endif %}
+                    <td class="variant-description-cell">
+                        <div>{{ row.variant.color_label }}</div>
+                        <div class="help-text">Принт: {{ row.variant.print_label|default:"—" }}</div>
+                    </td>
                     <td>{{ row.variant.size.name }}</td>
                     <td>{{ row.variant.barcode }}</td>
                     <td>{{ row.variant.sell_price }}</td>
@@ -81,14 +86,10 @@
                             <span class="badge danger">{{ row.image_label }}</span>
                         {% endif %}
                     </td>
-                    <td>
-                        <a class="btn btn-secondary btn-xs" href="{% url 'catalog:product_edit' selected_store.id row.variant.product.id %}">
-                            Редактировать
-                        </a>
-                    </td>
                 </tr>
+                {% endfor %}
             {% empty %}
-                    <tr><td colspan="{% if can_print_labels %}10{% else %}9{% endif %}">Ничего не найдено.</td></tr>
+                    <tr><td colspan="{% if can_print_labels %}7{% else %}6{% endif %}">Ничего не найдено.</td></tr>
             {% endfor %}
         </tbody>
     </table>

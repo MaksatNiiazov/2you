@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Склад - Остатки{% endblock %}
 {% block page_title %}Остатки - {{ store.name }}{% endblock %}
-{% block page_subtitle %}Просмотр текущих остатков по товарам{% endblock %}
+{% block page_subtitle %}Остатки по товарам и их вариантам{% endblock %}
 
 {% block content %}
 <div class="card mb-16">
@@ -39,29 +39,38 @@
                 <tr>
                     <th><input type="checkbox" id="stock-select-all" {% if not can_print_labels %}disabled{% endif %} aria-label="Выбрать все" /></th>
                     <th>Магазин</th>
-                    <th>Товар</th>
-                    <th>Цвета</th>
-                    <th>Принт</th>
-                    <th>Размер</th>
+                    <th>Вариант</th>
                     <th>Штрихкод</th>
                     <th>Остаток</th>
                     <th>Действие</th>
                 </tr>
             </thead>
             <tbody>
-                {% for row in rows %}
-                    <tr>
-                        <td>
+                {% for group in rows %}
+                    <tr class="product-group-row">
+                        <td class="product-group-cell" colspan="6">
+                            <div class="product-group-heading">
+                                <div class="product-group-main">
+                                    <strong class="product-group-title">{{ group.product.name }}</strong>
+                                    <span class="badge">{{ group.variants|length }} вариантов</span>
+                                    <span class="product-group-total">{{ group.total_stock }} шт. во всех выбранных магазинах</span>
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                    {% for row in group.variants %}
+                    <tr class="variant-detail-row">
+                        <td class="variant-select-cell">
                             {% if row.variant.on_hand_qty > 0 and row.variant.store.id == store.id %}
-                                <input type="checkbox" name="selected" value="{{ row.variant.barcode }}" {% if not can_print_labels %}disabled{% endif %} />
+                                <input type="checkbox" name="selected" value="{{ row.variant.barcode }}" {% if not can_print_labels %}disabled{% endif %} aria-label="Выбрать {{ group.product.name }}, {{ row.variant.color_label }}, {{ row.variant.size.name }}" />
                                 <input type="hidden" name="qty_{{ row.variant.barcode }}" value="{{ row.variant.on_hand_qty }}" />
                             {% endif %}
                         </td>
                         <td>{{ row.variant.store.name }}</td>
-                        <td>{{ row.variant.product.name }}</td>
-                        <td>{{ row.variant.color_label }}</td>
-                        <td>{{ row.variant.print_label|default:"—" }}</td>
-                        <td>{{ row.variant.size.name }}</td>
+                        <td class="variant-description-cell">
+                            <div>{{ row.variant.color_label }}</div>
+                            <div class="help-text">Принт: {{ row.variant.print_label|default:"—" }} · Размер: {{ row.variant.size.name }}</div>
+                        </td>
                         <td>{{ row.barcode_display }}</td>
                         <td>
                             {% if row.variant.on_hand_qty == 0 %}
@@ -80,8 +89,9 @@
                             {% endif %}
                         </td>
                     </tr>
+                    {% endfor %}
                 {% empty %}
-                    <tr><td colspan="9">Нет данных по остаткам.</td></tr>
+                    <tr><td colspan="6">Нет данных по остаткам.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

@@ -631,15 +631,23 @@ def catalog_list(request):
         .order_by("product__name", "color__name", "size__sort_order", "size__name")
     )
 
-    page_obj, page_size, page_sizes, query_params = paginate_queryset(request, variants_qs)
+    products_qs = Product.objects.filter(variants__in=variants_qs).distinct().order_by("name", "pk")
+    page_obj, page_size, page_sizes, query_params = paginate_queryset(request, products_qs)
     page_numbers = build_page_window(page_obj)
+    products = list(page_obj.object_list.prefetch_related("images", "color_image_sets__images"))
+    product_ids = [product.pk for product in products]
     variants = list(
-        page_obj.object_list.prefetch_related("product__images", "product__color_image_sets__images")
+        variants_qs.filter(product_id__in=product_ids)
+        .select_related("product", "color", "print_pattern", "size")
+        .prefetch_related("additional_colors")
+        .order_by("product__name", "color__name", "size__sort_order", "size__name")
     )
-    products = {variant.product_id: variant.product for variant in variants}.values()
     color_map = _build_color_image_map(products)
 
-    rows = []
+    grouped_rows = {
+        product.pk: {"product": product, "variants": [], "total_stock": 0}
+        for product in products
+    }
     for variant in variants:
         has_color_image = any(
             color_map.get((variant.product_id, color.pk))
@@ -658,7 +666,9 @@ def catalog_list(request):
             image_kind = "none"
             image_label = "Нет"
 
-        rows.append(
+        group = grouped_rows[variant.product_id]
+        group["total_stock"] += variant.on_hand_qty
+        group["variants"].append(
             {
                 "variant": variant,
                 "image_kind": image_kind,
@@ -677,7 +687,7 @@ def catalog_list(request):
                 "catalog.price.manage",
             ),
             "query": query,
-            "rows": rows,
+            "rows": list(grouped_rows.values()),
             "page_obj": page_obj,
             "page_size": page_size,
             "page_sizes": page_sizes,
@@ -1561,7 +1571,8 @@ def price_tags_lookup(request, store_id):
     query = request.GET.get("q", "").strip()
     results = []
     if query:
-        for variant in search_variants(store=store, query=query, limit=20).filter(product__is_active=True):
+        variants = search_variants(store=store, query=query, limit=None).filter(product__is_active=True)[:20]
+        for variant in variants:
             barcode_display = format_barcode_display(variant.barcode) or variant.barcode
             results.append(
                 {
