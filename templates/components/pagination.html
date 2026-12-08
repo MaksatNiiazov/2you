@@ -4,7 +4,7 @@
             Показано {{ page_obj.start_index }}–{{ page_obj.end_index }} из {{ page_obj.paginator.count }}
         </div>
         <div class="pagination-controls">
-            {% with query_params|urlencode as qs %}
+            {% with query_params.urlencode as qs %}
                 {% if page_obj.has_previous %}
                     <a class="btn btn-secondary btn-xs" href="?{% if qs %}{{ qs }}&{% endif %}page={{ page_obj.previous_page_number }}">Назад</a>
                 {% else %}
