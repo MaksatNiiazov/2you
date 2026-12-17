@@ -97,6 +97,61 @@ def submit_session(*, session, actor):
 
 
 @transaction.atomic
+def apply_import_stock_counts(*, store, warehouse, actor, counted_qty_by_variant_id, source_sha256, metadata):
+    """Apply imported quantities directly and audit every changed variant."""
+    store = require_stock_access(actor, store, "inventory.session.accept")
+    warehouse = validate_warehouse(store, warehouse)
+    variants = list(
+        ProductVariant.objects.select_for_update()
+        .filter(store=store)
+        .order_by("pk")
+    )
+    if {variant.pk for variant in variants} != set(counted_qty_by_variant_id):
+        raise ConflictError("Импортные количества не покрывают все варианты магазина.")
+
+    before_total = sum(variant.on_hand_qty for variant in variants)
+    changed = []
+    for variant in variants:
+        validate_variant(store, variant)
+        counted_qty = stock_quantity(counted_qty_by_variant_id[variant.pk], allow_zero=True)
+        delta = counted_qty - variant.on_hand_qty
+        if not delta:
+            continue
+        before_qty = variant.on_hand_qty
+        variant.on_hand_qty = counted_qty
+        variant.save(update_fields=["on_hand_qty"])
+        record_stock_movement(
+            variant=variant,
+            store=store,
+            warehouse=warehouse,
+            delta=delta,
+            reason=StockMovement.Reason.CORRECTION,
+            ref_type="StockSync",
+            ref_id=source_sha256,
+            created_by=actor,
+        )
+        changed.append({
+            "variant_id": variant.pk,
+            "barcode": variant.barcode,
+            "before_qty": before_qty,
+            "counted_qty": counted_qty,
+            "delta": delta,
+        })
+
+    after_total = sum(counted_qty_by_variant_id.values())
+    log_action(
+        actor,
+        "stock.import_sync",
+        store,
+        before={"variant_count": len(variants), "stock_total": before_total},
+        after={"variant_count": len(variants), "stock_total": after_total, "changed_variants": len(changed)},
+        metadata={**(metadata or {}), "source_sha256": source_sha256, "movements": changed},
+        business=store.business,
+    )
+    return {"variant_count": len(variants), "before_total": before_total, "after_total": after_total, "movements": changed}
+
+
+@transaction.atomic
 def accept_session(*, session, actor):
     session = _locked_session(session, actor, "inventory.session.accept", InventorySession.Status.SUBMITTED)
     variants = {variant.pk: variant for variant in ProductVariant.objects.select_for_update().filter(store=session.store).order_by("pk")}
