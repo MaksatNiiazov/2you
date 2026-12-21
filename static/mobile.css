@@ -43,3 +43,8 @@
   .app .phone-cards .product-group-heading .btn {min-height:44px}
   .app .purchase-search-field .shipment-lookup-option {min-height:44px}
 }
+@media screen and (max-width:700px) {
+  body.keyboard-open {padding-bottom:0}
+  body.keyboard-open .quick-tabs,body:has(#scan-dialog[open]) .quick-tabs {display:none!important}
+  body.keyboard-open .app .pos-side {position:static;inset:auto;margin-top:12px}
+}

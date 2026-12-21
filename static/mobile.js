@@ -37,6 +37,21 @@
   arrange();
   mobile.addEventListener('change', arrange);
 
+  const viewport = window.visualViewport;
+  const textField = element => element instanceof HTMLElement &&
+    element.matches('input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=hidden]), textarea, select');
+  function updateKeyboardState() {
+    const keyboardVisible = Boolean(viewport && window.innerHeight - viewport.height > 120);
+    document.body.classList.toggle('keyboard-open', mobile.matches && keyboardVisible && textField(document.activeElement));
+  }
+  document.addEventListener('focusin', updateKeyboardState);
+  document.addEventListener('focusout', () => setTimeout(updateKeyboardState, 180));
+  window.addEventListener('resize', updateKeyboardState);
+  if (viewport) {
+    viewport.addEventListener('resize', updateKeyboardState);
+    viewport.addEventListener('scroll', updateKeyboardState);
+  }
+
   const tables = document.querySelectorAll('.catalog-list-table-wrap, .stock-overview-table-wrap, .inventory-session-table-wrap, .purchasing-list-table-wrap, .purchase-lines-card .table-wrap');
   tables.forEach(wrap => {
     const table = wrap.querySelector('table');

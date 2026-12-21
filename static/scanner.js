@@ -44,7 +44,11 @@
       name.textContent = product.name;
       const count = document.createElement('span');
       count.className = 'badge';
-      count.textContent = `${product.variant_count} ${product.variant_count === 1 ? 'вариант' : 'варианта'}`;
+      const remainder = product.variant_count % 100;
+      const lastDigit = product.variant_count % 10;
+      const variantWord = remainder > 10 && remainder < 15 ? 'вариантов'
+        : lastDigit === 1 ? 'вариант' : lastDigit > 1 && lastDigit < 5 ? 'варианта' : 'вариантов';
+      count.textContent = `${product.variant_count} ${variantWord}`;
       heading.append(name, count);
       card.append(heading);
       for (const variant of product.variants) {
