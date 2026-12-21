@@ -189,13 +189,13 @@
                 </div>
                 <div class="card-actions">
                     {% if cashdesk_open %}
-                        <button class="btn btn-success" type="button" id="open-payment-modal" data-lock-cashdesk="0" {% if not items %}disabled{% endif %}>К оплате</button>
+                        <button class="btn btn-success" type="button" id="open-payment-modal" data-lock-cashdesk="0" data-admin-without-shift="0" {% if not items %}disabled{% endif %}>К оплате</button>
                     {% elif can_sell_without_shift %}
-                        <button class="btn btn-success" type="button" id="open-payment-modal" data-lock-cashdesk="0" {% if not items %}disabled{% endif %}>К оплате</button>
+                        <button class="btn btn-success" type="button" id="open-payment-modal" data-lock-cashdesk="0" data-admin-without-shift="1" {% if not items %}disabled{% endif %}>К оплате</button>
                     {% elif can_open_cashdesk %}
                         <a class="btn btn-success" href="#cashdesk-controls">Открыть смену</a>
                     {% else %}
-                        <button class="btn btn-success" type="button" id="open-payment-modal" data-lock-cashdesk="1" disabled>К оплате</button>
+                        <button class="btn btn-success" type="button" id="open-payment-modal" data-lock-cashdesk="1" data-admin-without-shift="0" disabled>К оплате</button>
                     {% endif %}
                 </div>
             </div>
@@ -555,7 +555,8 @@
         const checkoutButton = document.getElementById('checkout-button');
         const paymentHint = document.getElementById('payment-open-hint');
         const discountInput = document.getElementById('discount-value');
-        const hasCashdesk = openPaymentBtn ? openPaymentBtn.dataset.lockCashdesk !== '1' : false;
+        const canOpenCheckout = openPaymentBtn ? openPaymentBtn.dataset.lockCashdesk !== '1' : false;
+        const canSellWithoutShift = openPaymentBtn?.dataset.adminWithoutShift === '1';
         let hasItems = (parseInt(document.getElementById('cart-lines-count')?.textContent || '0', 10) || 0) > 0;
 
         function parseNumber(value) {
@@ -726,7 +727,7 @@
         function updateCheckoutLauncher(lineCount) {
             hasItems = lineCount > 0;
             if (openPaymentBtn) {
-                openPaymentBtn.disabled = !hasCashdesk || !hasItems;
+                openPaymentBtn.disabled = !canOpenCheckout || !hasItems;
             }
             updatePaymentState();
         }
@@ -813,7 +814,7 @@
                 discountStatus.textContent = statusText;
             }
             const isAmountValid = Math.abs(remainingValue) < 0.005 && total > 0;
-            const canSubmit = hasCashdesk && hasItems && isAmountValid;
+            const canSubmit = canOpenCheckout && hasItems && isAmountValid;
 
             setText(['subtotal-value', 'subtotal-value-modal'], subtotalText);
             setText(['discount-amount', 'discount-amount-modal'], discountText);
@@ -824,15 +825,17 @@
                 checkoutButton.disabled = !canSubmit;
             }
             if (paymentError) {
-                paymentError.classList.toggle('is-hidden', canSubmit || !hasCashdesk || !hasItems);
+                paymentError.classList.toggle('is-hidden', canSubmit || !canOpenCheckout || !hasItems);
             }
             if (paymentHint) {
-                if (!hasCashdesk) {
+                if (!canOpenCheckout) {
                     paymentHint.classList.remove('is-hidden');
                     paymentHint.textContent = 'Откройте кассу, чтобы провести продажу.';
                 } else if (!hasItems) {
                     paymentHint.classList.remove('is-hidden');
-                    paymentHint.textContent = 'Добавьте товары в корзину, затем переходите к оплате.';
+                    paymentHint.textContent = canSellWithoutShift
+                        ? 'Администратор может оформить продажу без смены. Добавьте товар в корзину.'
+                        : 'Добавьте товары в корзину, затем переходите к оплате.';
                 } else {
                     paymentHint.classList.add('is-hidden');
                 }
