@@ -3,7 +3,7 @@ from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
 from django.contrib import messages
-from django.contrib.auth import login
+from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_required
 from django.db.models import Prefetch, Q, Sum
 from django.http import JsonResponse
@@ -549,14 +549,23 @@ def history(request, store_id):
                 return full_name
         return getattr(user, "username", "") or str(user)
 
-    cashier_map = {}
-    for op in operations:
-        user = op.get("user")
-        if user:
-            cashier_map[user.id] = user
+    if can_view_all:
+        cashier_ids = set(SaleReceipt.objects.filter(store=store).values_list("cashier_id", flat=True))
+        cashier_ids.update(
+            Refund.objects.filter(receipt__store=store).values_list("created_by_id", flat=True)
+        )
+        cashier_ids.update(
+            ReceiptCancellation.objects.filter(receipt__store=store).values_list("created_by_id", flat=True)
+        )
+        cashdesk_sessions = CashDeskSession.objects.filter(store=store)
+        cashier_ids.update(cashdesk_sessions.values_list("opened_by_id", flat=True))
+        cashier_ids.update(cashdesk_sessions.exclude(closed_by_id__isnull=True).values_list("closed_by_id", flat=True))
+        cashier_users = get_user_model().objects.filter(pk__in=cashier_ids)
+    else:
+        cashier_users = [request.user]
     cashier_options = [
         {"id": user.id, "label": _user_label(user)}
-        for user in sorted(cashier_map.values(), key=lambda user: _user_label(user).lower())
+        for user in sorted(cashier_users, key=lambda user: _user_label(user).lower())
     ]
 
     page_obj, page_size, page_sizes, query_params = paginate_queryset(request, operations)
@@ -570,7 +579,9 @@ def history(request, store_id):
             "operations": page_obj,
             "operation_types": operation_types,
             "selected_type": op_type,
+            "selected_type_label": operation_labels.get(op_type, "Все операции"),
             "cashiers": cashier_options,
+            "can_view_all_cashiers": can_view_all,
             "date_from": date_from_raw,
             "date_to": date_to_raw,
             "today": today,

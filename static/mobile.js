@@ -6,7 +6,7 @@
   bar.className = 'quick-tabs';
   bar.setAttribute('aria-label', 'Быстрый доступ');
   const links = [...sidebar.querySelectorAll('a.nav-item')];
-  for (const label of ['Главная', 'Касса', 'Каталог', 'Склад', 'История кассы']) {
+  for (const label of ['Склад', 'История кассы']) {
     const link = links.find(a => a.textContent.trim() === label);
     if (link) {
       const quickLink = link.cloneNode(true);
@@ -15,12 +15,6 @@
       bar.append(quickLink);
     }
   }
-  const more = document.createElement('button');
-  more.type = 'button';
-  more.innerHTML = '<span aria-hidden="true">•••</span>Ещё';
-  more.setAttribute('aria-controls', sidebar.id);
-  more.onclick = () => document.querySelector('.mobile-menu').click();
-  bar.append(more);
   document.body.append(bar);
 
   const account = document.querySelector('.topbar > .inline');

@@ -10,7 +10,10 @@
         <span>{% if history_day == today %}Сегодня{% else %}Выбранный день{% endif %}</span>
         <strong>{{ history_day|date:"d.m.Y" }}</strong>
         {% if history_day != today %}<a class="pos-history-today-link" href="{{ today_url }}">К сегодняшнему дню</a>{% endif %}
-        <small>Всего: {{ page_obj.paginator.count }}</small>
+        <small>
+            {% if cashier_id %}Выбранный кассир{% elif can_view_all_cashiers %}Все кассиры{% else %}Ваши операции{% endif %}
+            · {{ selected_type_label }} · Всего: {{ page_obj.paginator.count }}
+        </small>
     </div>
     {% if history_day < today %}
         <a class="btn btn-secondary pos-history-day-link" href="{{ next_day_url }}" aria-label="Следующий день">День →</a>
@@ -32,7 +35,10 @@
     <div class="pos-history-filters-head">
         <div>
             <h3>Фильтры</h3>
-            <div class="help-text">Быстрый поиск операций по дате, кассиру, чеку и типу события.</div>
+            <div class="help-text">
+                По умолчанию: сегодня, {% if can_view_all_cashiers %}все кассиры{% else %}ваши операции{% endif %} и все типы.
+                Настройте дату, кассира, чек или тип по желанию.
+            </div>
         </div>
         <div class="pos-history-tags">
             <span class="badge">Продажи</span>
@@ -53,7 +59,7 @@
             <div class="field">
                 <label>Кассир</label>
                 <select name="cashier">
-                    <option value="">Все</option>
+                    <option value="">{% if can_view_all_cashiers %}Все кассиры{% else %}Мои операции{% endif %}</option>
                     {% for cashier in cashiers %}
                         <option value="{{ cashier.id }}" {% if cashier_id == cashier.id|stringformat:"s" %}selected{% endif %}>
                             {{ cashier.label }}
