@@ -121,14 +121,45 @@
         ? 'Проверьте соединение и повторите поиск.' : error.message;
     }
   }
-  function createFrameReader(z) {
+  async function createFrameReader() {
+    let detector = null;
+    if (typeof window.BarcodeDetector === 'function') {
+      try {
+        const supported = await window.BarcodeDetector.getSupportedFormats();
+        const formats = ['ean_13','ean_8','upc_a','code_128','code_39','itf']
+          .filter(format => supported.includes(format));
+        if (formats.length) detector = new window.BarcodeDetector({formats});
+      } catch (_) {}
+    }
+
+    let fallback = null;
+    async function getFallback() {
+      if (!fallback) fallback = createZxingFrameReader(await loadReader());
+      return fallback;
+    }
+    if (detector) {
+      return async (canvas, attempt) => {
+        try {
+          const found = await detector.detect(canvas);
+          if (found.length) return found[0].rawValue;
+          return '';
+        } catch (_) {
+          detector = null;
+          return (await getFallback())(canvas, attempt);
+        }
+      };
+    }
+    return getFallback();
+  }
+
+  function createZxingFrameReader(z) {
     const reader = new z.MultiFormatReader();
     const formats = ['EAN_13','EAN_8','UPC_A','CODE_128','CODE_39','ITF'].map(k => z.BarcodeFormat[k]);
     reader.setHints(new Map([[z.DecodeHintType.POSSIBLE_FORMATS, formats]]));
-    function decode(bytes, width, height) {
+    function decode(bytes, width, height, binarizer = z.GlobalHistogramBinarizer) {
       const source = new z.RGBLuminanceSource(bytes, width, height);
       try {
-        return reader.decodeWithState(new z.BinaryBitmap(new z.HybridBinarizer(source))).getText();
+        return reader.decodeWithState(new z.BinaryBitmap(new binarizer(source))).getText();
       } catch (e) {
         if (e instanceof z.NotFoundException || e instanceof z.ChecksumException || e instanceof z.FormatException) return '';
         throw e;
@@ -136,7 +167,9 @@
         reader.reset();
       }
     }
-    return ({data, width, height}, attempt) => {
+    return (canvas, attempt) => {
+      const {data, width, height} = canvas.getContext('2d', {willReadFrequently:true})
+        .getImageData(0, 0, canvas.width, canvas.height);
       // Alternate orientation without relying on device rotation or screen lock.
       const rotate = attempt % 2;
       const w = rotate ? height : width, h = rotate ? width : height;
@@ -149,13 +182,19 @@
       }
       const raw = decode(pixels, w, h);
       if (raw) return raw;
-      // Screen moiré and narrow bars can defeat local binarization.
-      const threshold = [112, 96, 124, 152][Math.floor(attempt/2) % 4];
-      for (let i=0; i<pixels.length; i++) pixels[i] = pixels[i] < threshold ? 0 : 255;
-      // Prioritize the middle band on tall screens, away from adjacent labels.
+      // Local binarization is more accurate on uneven lighting, so reserve it for alternating frames.
+      if (attempt % 2 === 0) {
+        const local = decode(pixels, w, h, z.HybridBinarizer);
+        if (local) return local;
+      }
+      // Screen moiré and narrow bars need a slower contrast pass only occasionally.
+      if (attempt % 4 !== 0) return '';
+      const threshold = [112, 96, 124, 152][Math.floor(attempt/4) % 4];
+      const contrasted = pixels.slice();
+      for (let i=0; i<contrasted.length; i++) contrasted[i] = contrasted[i] < threshold ? 0 : 255;
       const band = Math.min(h, Math.round(w * 0.55));
       const offset = Math.floor((h-band)/2)*w;
-      return decode(pixels.subarray(offset, offset+band*w), w, band);
+      return decode(contrasted.subarray(offset, offset+band*w), w, band, z.HybridBinarizer);
     };
   }
   async function scan() {
@@ -175,37 +214,35 @@
       }
       video.hidden = false;
       video.srcObject = stream;
-      const [z] = await Promise.all([loadReader(),video.play()]);
+      const [read] = await Promise.all([createFrameReader(),video.play()]);
       if (current !== generation) return;
-      const read = createFrameReader(z);
       const canvas = document.createElement('canvas');
       const context = canvas.getContext('2d', {willReadFrequently:true});
       const started = performance.now();
       status.textContent = 'Телефон можно держать вертикально. Поместите весь код в рамку.';
-      let previous = '';
-      let lastSeen = 0;
       let attempt = 0;
-      function frame() {
+      async function frame() {
         if (current !== generation) return;
         try {
           const w = video.videoWidth, h = video.videoHeight;
           if (w && h && video.readyState >= 2) {
             // Match object-fit: cover so off-screen labels cannot be selected.
             const scale = Math.min(w / video.clientWidth, h / video.clientHeight);
-            const width = Math.round(video.clientWidth * scale);
-            const height = Math.round(video.clientHeight * scale);
+            const cropWidth = Math.round(video.clientWidth * scale);
+            const cropHeight = Math.round(video.clientHeight * scale);
+            const downscale = Math.min(1, 960 / Math.max(cropWidth, cropHeight));
+            const width = Math.max(1, Math.round(cropWidth * downscale));
+            const height = Math.max(1, Math.round(cropHeight * downscale));
             if (canvas.width !== width || canvas.height !== height) {
               canvas.width = width;
               canvas.height = height;
             }
-            context.drawImage(video, (w-width)/2, (h-height)/2, width, height, 0, 0, width, height);
-            const value = read(context.getImageData(0, 0, width, height), attempt++);
+            context.drawImage(video, (w-cropWidth)/2, (h-cropHeight)/2, cropWidth, cropHeight, 0, 0, width, height);
+            const value = await read(canvas, attempt++);
             const now = performance.now();
-            if (value && previous === value && now-lastSeen < 1800) return lookup(value);
-            if (value) {
-              previous = value;
-              lastSeen = now;
-            } else if (now-started > 4500) {
+            if (current !== generation) return;
+            if (value) return lookup(value);
+            if (now-started > 4500) {
               status.textContent = 'Попробуйте немного отдалить камеру. В рамке должен быть один штрихкод целиком.';
             }
           }
@@ -214,7 +251,7 @@
           status.textContent = 'Не удалось прочитать кадр. Повторите или введите код вручную.';
           return;
         }
-        timer = setTimeout(frame, 120);
+        timer = setTimeout(frame, 100);
       }
       frame();
     } catch (e) {
