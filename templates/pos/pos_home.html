@@ -132,13 +132,14 @@
                                         <div class="field">
                                             <label for="cashier-id">Кассир</label>
                                             <select id="cashier-id" name="cashier_id" required>
-                                                <option value="" selected disabled>Выберите себя</option>
+                                                <option value="" selected disabled>Выберите кассира</option>
                                                 {% for cashier in cashiers %}
                                                     <option value="{{ cashier.id }}">
                                                         {% if cashier.user.get_full_name %}{{ cashier.user.get_full_name }} ({{ cashier.user.username }}){% else %}{{ cashier.user.username }}{% endif %}
                                                     </option>
                                                 {% endfor %}
                                             </select>
+                                            <div class="help-text">Смена и продажи будут записаны на выбранного кассира.</div>
                                         </div>
                                         <div class="field">
                                             <label for="cashier-pin">Личный PIN</label>

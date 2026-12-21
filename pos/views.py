@@ -595,12 +595,20 @@ def pos_home(request, store_id):
             "cashdesk_open": cashdesk_open,
             "can_open_cashdesk": can_open_cashdesk,
             "cashiers": get_cashiers_for_store(store) if can_open_cashdesk and not cashdesk_open else [],
-            "pin_authenticated_cashier": request.session.get("pin_authenticated_user_id") == request.user.pk,
+            "pin_authenticated_cashier": _is_pin_authenticated_cashier(request),
             "can_close_cashdesk": can_close_cashdesk,
             "can_apply_discounts": can_apply_discounts,
             "can_manage_receipts": can_manage_receipts,
             "checkout_idempotency_key": _checkout_key(request, store_id),
         },
+    )
+
+
+def _is_pin_authenticated_cashier(request):
+    """Staff accounts must explicitly choose the cashier before opening a shift."""
+    return (
+        not request.user.is_staff
+        and request.session.get("pin_authenticated_user_id") == request.user.pk
     )
 
 
@@ -889,7 +897,7 @@ def open_cashdesk_view(request, store_id):
     store = _resolve_store(request, store_id)
     require_store_permission(request.user, store, "pos.cashdesk.open")
     try:
-        pin_authenticated = request.session.get("pin_authenticated_user_id") == request.user.pk
+        pin_authenticated = _is_pin_authenticated_cashier(request)
         if pin_authenticated:
             cashier = request.user
         else:
