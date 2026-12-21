@@ -94,7 +94,10 @@
       // Screen moiré and narrow bars can defeat local binarization.
       const threshold = [112, 96, 124, 152][Math.floor(attempt/2) % 4];
       for (let i=0; i<pixels.length; i++) pixels[i] = pixels[i] < threshold ? 0 : 255;
-      return decode(pixels, w, h);
+      // Prioritize the middle band on tall screens, away from adjacent labels.
+      const band = Math.min(h, Math.round(w * 0.55));
+      const offset = Math.floor((h-band)/2)*w;
+      return decode(pixels.subarray(offset, offset+band*w), w, band);
     };
   }
   async function scan() {

@@ -13,3 +13,19 @@
 #scan-dialog .btn,.app .camera-launch,.app .price-launch {min-height:44px}
 .app .price-launch {width:100%;margin-bottom:12px}
 @media(max-width:700px){.quick-tabs :is(a.nav-item,button){font-size:clamp(9px,2.9vw,11px)}}
+@media (orientation:portrait) {
+  #scan-dialog video {aspect-ratio:4/5;max-height:46dvh}
+}
+@media (orientation:landscape) {
+  #scan-dialog video {aspect-ratio:16/9;max-height:54dvh}
+}
+@media (orientation:landscape) and (max-height:600px) {
+  #scan-dialog[open]:has(video:not([hidden])) {
+    display:grid;grid-template-columns:minmax(0,1.6fr) minmax(168px,1fr);
+    width:min(96vw,850px);max-height:96dvh;gap:8px 16px;padding:12px;
+  }
+  #scan-dialog header {grid-column:1/-1;margin:0}
+  #scan-dialog video {grid-column:1;grid-row:2/5;align-self:center;margin:0;max-height:calc(96dvh - 92px)}
+  #scan-dialog [data-status],#scan-dialog [data-result],#scan-dialog form {grid-column:2}
+  #scan-dialog form {margin:0}
+}
