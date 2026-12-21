@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="{% static 'mobile.css' %}?v=1" />
     <script src="{% static 'mobile.js' %}?v=1" defer></script>
     <script src="{% static 'app.js' %}?v=20261209-design-audit-1" defer></script>
+    <link rel="stylesheet" href="{% static 'scanner.css' %}">
 </head>
 <body>
 <a class="skip-link" href="#main-content">Перейти к содержимому</a>
@@ -134,5 +135,20 @@
         </main>
     </div>
 </div>
+{% if active_store %}
+<dialog id="scan-dialog" aria-labelledby="scan-title" data-library="{% static 'zxing-0.21.3.js' %}"
+    {% if nav.pos or nav.catalog %}data-price="{% url 'catalog:price_check' %}"{% endif %}>
+    <header><h2 id="scan-title">Проверить цену</h2><button type="button" class="btn btn-secondary" data-close>Закрыть</button></header>
+    <video muted playsinline autoplay hidden></video>
+    <div role="status" aria-live="polite" data-status></div>
+    <div data-result aria-live="polite"></div>
+    <button class="btn" type="button" data-start>Включить камеру</button>
+    <form><label for="scan-code">Штрихкод вручную</label>
+        <input id="scan-code" required maxlength="64" autocomplete="off" enterkeyhint="go">
+        <button type="submit" class="btn btn-secondary">Проверить</button>
+    </form>
+</dialog>
+<script src="{% static 'scanner.js' %}" defer></script>
+{% endif %}
 </body>
 </html>

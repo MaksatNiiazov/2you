@@ -1140,3 +1140,31 @@ def search_variants(*, store, query, limit=20, cart=None, include_empty=False, r
     if limit:
         return qs[:limit]
     return qs
+
+
+def lookup_price(*, store, user, barcode, catalog_only):
+    from accounts.services import apply_product_ownership_scope
+
+    if not barcode.strip() or len(barcode) > 64:
+        return None
+    variants = ProductVariant.objects.filter(
+        store=store, is_active=True, product__is_active=True,
+    ).select_related("product", "color", "size", "print_pattern").prefetch_related("additional_colors")
+    if catalog_only:
+        variants = apply_product_ownership_scope(variants, user=user, business=store.business)
+    for code in expand_barcode_candidates(barcode):
+        item = variants.filter(barcode=code).first()
+        if item:
+            break
+    else:
+        return None
+    sizes = variants.filter(
+        product_id=item.product_id, color_id=item.color_id, print_pattern_id=item.print_pattern_id,
+        on_hand_qty__gt=0,
+    ).exclude(size_id=item.size_id).order_by("size__sort_order", "size__name")
+    return {
+        "name": item.product.name, "color": item.color_label, "pattern": item.print_label,
+        "size": item.size.name, "barcode": item.barcode, "stock": item.on_hand_qty,
+        "price": str(item.sell_price), "currency": store.business.currency_code,
+        "sizes": list(dict.fromkeys(v.size.name for v in sizes if v.color_label == item.color_label)),
+    }

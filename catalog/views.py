@@ -25,6 +25,7 @@ from catalog.forms import (
 )
 from catalog.models import PriceTagTemplate, Product, ProductVariant
 from catalog.services import (
+    lookup_price,
     prefer_stocked_variants,
     create_price_tag_template,
     delete_price_tag_template,
@@ -602,6 +603,21 @@ def catalog_home(request):
             "price_allowed": price_allowed,
         },
     )
+
+
+@login_required
+def price_check(request):
+    from core.context_processors import build_navigation
+
+    store = _resolve_store(request)
+    nav = build_navigation(request.user, store=store)
+    if not (nav["pos"] or nav["catalog"]):
+        return JsonResponse({"error": "Нет доступа к ценам."}, status=403)
+    result = lookup_price(store=store, user=request.user, barcode=request.GET.get("barcode", ""),
+                          catalog_only=not nav["pos"])
+    if not result:
+        return JsonResponse({"error": "Товар не найден в этом магазине."}, status=404)
+    return JsonResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @login_required
