@@ -5,7 +5,7 @@ import django.db.models.deletion
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("pos", "0001_initial"),
+        ("pos", "0002_saleitem_unit_cost_salereceipt_idempotency_key_and_more"),
     ]
 
     operations = [
