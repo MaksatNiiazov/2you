@@ -1,19 +1,20 @@
 from accounts.services import (
     can_view_all_reports,
+    expand_permission_codes,
     get_user_effective_permission_codes,
     get_user_role_policy,
     require_permission,
     user_has_permission,
 )
 from core.exceptions import PermissionDenied
-from core.utils import get_accessible_stores, get_user_businesses
+from core.utils import get_accessible_store_ids, get_accessible_stores, get_user_businesses
 
 
 def has_perm(user, permission_code, *, store=None, business=None):
     if store is not None:
         if business is not None and store.business_id != business.pk:
             return False
-        if not get_accessible_stores(user).filter(pk=store.pk).exists():
+        if store.pk not in get_accessible_store_ids(user):
             return False
     resolved_business = business or (store.business if store else None)
     if resolved_business is None:
@@ -38,10 +39,14 @@ def user_has_store_permission(user, store, permission_code):
 
 
 def user_has_any_business_permission(user, permission_codes):
+    candidates = {
+        expanded
+        for code in permission_codes
+        for expanded in expand_permission_codes(code)
+    }
     for business in get_user_businesses(user):
-        for code in permission_codes:
-            if has_perm(user, code, business=business):
-                return True
+        if candidates.intersection(get_user_effective_permission_codes(user, business)):
+            return True
     return False
 
 

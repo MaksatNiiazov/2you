@@ -1,4 +1,4 @@
-from core.permissions import has_perm
+from accounts.services import expand_permission_codes, get_user_effective_permission_codes
 from core.utils import get_accessible_stores, is_store_switch_blocked
 
 
@@ -23,8 +23,14 @@ def build_navigation(user, *, store=None, business=None):
     """Build navigation only for the currently selected store/business."""
     if store is None and business is None:
         return {key: False for key in NAV_CODES}
+    resolved_business = business or store.business
+    permissions = get_user_effective_permission_codes(user, resolved_business)
     return {
-        key: any(has_perm(user, code, store=store, business=business) for code in codes)
+        key: any(
+            permission in permissions
+            for code in codes
+            for permission in expand_permission_codes(code)
+        )
         for key, codes in NAV_CODES.items()
     }
 

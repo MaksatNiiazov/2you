@@ -22,6 +22,8 @@ def create_store(*, business, name, address="", timezone="", warehouse_name="Mai
         address=address,
         timezone=timezone,
     )
+    from core.utils import invalidate_store_access_cache
+    invalidate_store_access_cache()
     log_action(actor, "store.create", store, after={"name": name})
     warehouse = create_warehouse(store=store, name=warehouse_name, actor=actor)
     return store, warehouse
@@ -53,6 +55,11 @@ def update_business(*, business, name=None, currency_code=None, is_active=None, 
     if is_active is not None:
         business.is_active = is_active
     business.save(update_fields=["name", "currency_code", "is_active"])
+    if before["is_active"] != business.is_active:
+        from accounts.services import invalidate_permission_cache
+        invalidate_permission_cache()
+        from core.utils import invalidate_store_access_cache
+        invalidate_store_access_cache()
     log_action(actor, "business.update", business, before=before, after={"name": business.name})
     return business
 
@@ -69,5 +76,7 @@ def update_store(*, store, name=None, address=None, timezone=None, is_active=Non
     if is_active is not None:
         store.is_active = is_active
     store.save(update_fields=["name", "address", "timezone", "is_active"])
+    from core.utils import invalidate_store_access_cache
+    invalidate_store_access_cache()
     log_action(actor, "store.update", store, before=before, after={"name": store.name})
     return store

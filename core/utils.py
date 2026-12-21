@@ -1,4 +1,5 @@
 from django.core.paginator import Paginator
+from django.db.models import F, Q, Subquery
 
 from pos.models import CashDeskSession
 
@@ -8,6 +9,21 @@ from core.models import Business, Store
 
 PAGE_SIZE_DEFAULT = 20
 PAGE_SIZE_OPTIONS = (20, 50, 100)
+_store_access_cache_generation = 0
+
+
+def invalidate_store_access_cache():
+    global _store_access_cache_generation
+    _store_access_cache_generation += 1
+
+
+def get_accessible_store_ids(user):
+    cache = getattr(user, "_accessible_store_ids_cache", None)
+    if cache and cache[0] == _store_access_cache_generation:
+        return cache[1]
+    ids = frozenset(get_accessible_stores(user).values_list("pk", flat=True))
+    user._accessible_store_ids_cache = (_store_access_cache_generation, ids)
+    return ids
 
 
 def parse_page_size(value, default=PAGE_SIZE_DEFAULT, options=PAGE_SIZE_OPTIONS):
@@ -70,26 +86,25 @@ def get_accessible_stores(user):
     if getattr(user, "is_superuser", False):
         return Store.objects.filter(is_active=True, business__is_active=True)
 
-    profiles = EmployeeProfile.objects.filter(user=user, is_active=True, business__is_active=True).prefetch_related("stores")
-    if not profiles.exists():
-        return Store.objects.none()
-
-    store_ids = set()
-    business_ids = set()
-
-    for profile in profiles:
-        assigned = list(profile.stores.all())
-        if assigned:
-            store_ids.update(store.id for store in assigned if store.business_id == profile.business_id)
-        else:
-            business_ids.add(profile.business_id)
-
-    qs = Store.objects.none()
-    if business_ids:
-        qs = qs | Store.objects.filter(business_id__in=business_ids)
-    if store_ids:
-        qs = qs | Store.objects.filter(id__in=store_ids)
-    return qs.filter(is_active=True, business__is_active=True).distinct()
+    profiles = EmployeeProfile.objects.filter(
+        user=user,
+        is_active=True,
+        business__is_active=True,
+    )
+    businesses_without_store_restrictions = profiles.filter(
+        stores__isnull=True,
+    ).values("business_id")
+    explicitly_assigned_store_ids = profiles.filter(
+        stores__is_active=True,
+        stores__business_id=F("business_id"),
+    ).values("stores__id")
+    return Store.objects.filter(
+        is_active=True,
+        business__is_active=True,
+    ).filter(
+        Q(business_id__in=Subquery(businesses_without_store_restrictions))
+        | Q(pk__in=Subquery(explicitly_assigned_store_ids))
+    ).distinct()
 
 
 def is_store_switch_blocked(user):

@@ -52,11 +52,18 @@
     viewport.addEventListener('scroll', updateKeyboardState);
   }
 
-  const tables = document.querySelectorAll('.catalog-list-table-wrap, .stock-overview-table-wrap, .inventory-session-table-wrap, .purchasing-list-table-wrap, .purchase-lines-card .table-wrap');
-  tables.forEach(wrap => {
-    const table = wrap.querySelector('table');
-    if (!table?.tHead) return;
+  function prepareTable(table) {
+    if (!table?.tHead || table.dataset.mobileCardsReady || table.id === 'cart-table') return;
+    if (table.querySelector('tbody input:not([type=checkbox]), tbody select, tbody textarea')) return;
+    let wrap = table.closest('.table-wrap, .rbac-table-wrap');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.className = 'table-wrap phone-table-wrap';
+      table.before(wrap);
+      wrap.append(table);
+    }
     wrap.classList.add('phone-cards');
+    table.dataset.mobileCardsReady = 'true';
     const headers = [...table.tHead.rows[0].cells];
     const selectAll = table.tHead.querySelector('input[type=checkbox]:enabled');
     if (selectAll) {
@@ -94,5 +101,15 @@
         cell.dataset.caption = head?.querySelector('input') ? 'Выбрать' : head?.textContent.trim() || '';
       }
     }
+  }
+  document.querySelectorAll('.app table.table').forEach(prepareTable);
+  const tableObserver = new MutationObserver(records => {
+    records.forEach(record => record.addedNodes.forEach(node => {
+      if (!(node instanceof Element)) return;
+      if (node.matches('table.table')) prepareTable(node);
+      node.querySelectorAll?.('table.table').forEach(prepareTable);
+    }));
   });
+  const main = document.querySelector('.app main');
+  if (main) tableObserver.observe(main, {childList:true,subtree:true});
 })();

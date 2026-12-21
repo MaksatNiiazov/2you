@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import DecimalField, Sum, Value
+from django.db.models import Count, DecimalField, Sum, Value
 from django.db.models.functions import Coalesce
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -50,13 +50,15 @@ def home(request):
             store_id__in=store_ids,
             created_at__date=timezone.localdate(),
         ).exclude(status=SaleReceipt.Status.CANCELLED)
-        today_sales_total = receipts.aggregate(
+        sales_totals = receipts.aggregate(
             total=Coalesce(
                 Sum("total_amount"),
                 Value(0, output_field=DecimalField(max_digits=12, decimal_places=2)),
-            )
-        )["total"]
-        today_sales_count = receipts.count()
+            ),
+            count=Count("id"),
+        )
+        today_sales_total = sales_totals["total"]
+        today_sales_count = sales_totals["count"]
         refunded_today = Refund.objects.filter(
             receipt__store_id__in=store_ids, created_at__date=timezone.localdate()
         ).aggregate(total=Sum("total_amount"))["total"] or 0

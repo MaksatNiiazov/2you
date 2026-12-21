@@ -660,6 +660,7 @@ def catalog_list(request):
     page_numbers = build_page_window(page_obj)
     products = list(page_obj.object_list.prefetch_related("images", "color_image_sets__images"))
     product_ids = [product.pk for product in products]
+    product_has_images = {product.pk: bool(product.images.all()) for product in products}
     variants = list(
         variants_qs.filter(product_id__in=product_ids)
         .select_related("product", "color", "print_pattern", "size")
@@ -678,7 +679,7 @@ def catalog_list(request):
             and color_map[(variant.product_id, color.pk)].images.all()
             for color in variant.color_components
         )
-        has_product_image = bool(variant.product.images.all())
+        has_product_image = product_has_images.get(variant.product_id, False)
 
         if has_color_image:
             image_kind = "color"

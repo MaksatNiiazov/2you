@@ -24,6 +24,13 @@ OWNERSHIP_MODE_PRIORITY = (
     OwnershipMode.ALL_PRODUCTS,
     OwnershipMode.OWNED_ONLY,
 )
+_permission_cache_generation = 0
+
+
+def invalidate_permission_cache():
+    """Invalidate request-local permission snapshots after an RBAC write."""
+    global _permission_cache_generation
+    _permission_cache_generation += 1
 
 
 def expand_permission_codes(permission_code):
@@ -60,11 +67,16 @@ def _has_active_membership(user, business):
 
     if not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
         return False
-    if not business or not Business.objects.filter(pk=business.pk, is_active=True).exists():
+    if not business:
         return False
     if getattr(user, "is_superuser", False):
-        return True
-    return EmployeeProfile.objects.filter(user=user, business=business, is_active=True, user__is_active=True).exists()
+        return Business.objects.filter(pk=business.pk, is_active=True).exists()
+    return EmployeeProfile.objects.filter(
+        user=user,
+        business_id=business.pk,
+        business__is_active=True,
+        is_active=True,
+    ).exists()
 
 
 def _active_roles_qs(user, business):
@@ -80,33 +92,42 @@ def _active_roles_qs(user, business):
 
 
 def get_user_effective_permission_codes(user, business):
+    cache = getattr(user, "_effective_permission_codes_cache", None)
+    if cache is None:
+        cache = {}
+        user._effective_permission_codes_cache = cache
+    cached = cache.get(business.pk)
+    if cached and cached[0] == _permission_cache_generation:
+        return set(cached[1])
+
     if not _has_active_membership(user, business):
-        return set()
-    if getattr(user, "is_superuser", False):
-        return set(PERMISSIONS.keys())
-    return set(
-        Permission.objects.filter(
-            is_active=True,
-            role_permissions__role__in=_active_roles_qs(user, business),
-        ).values_list("code", flat=True)
-    )
+        result = frozenset()
+    elif getattr(user, "is_superuser", False):
+        result = frozenset(PERMISSIONS.keys())
+    else:
+        result = frozenset(
+            Permission.objects.filter(
+                is_active=True,
+                role_permissions__role__business=business,
+                role_permissions__role__is_active=True,
+                role_permissions__role__is_archived=False,
+                role_permissions__role__user_roles__user=user,
+                role_permissions__role__user_roles__business=business,
+            ).values_list("code", flat=True).distinct()
+        )
+    cache[business.pk] = (_permission_cache_generation, result)
+    return set(result)
 
 
 def user_has_permission(user, business, permission_code):
-    if not _has_active_membership(user, business):
-        return False
-    if getattr(user, "is_superuser", False):
-        return True
-
     candidate_codes = expand_permission_codes(permission_code)
     if not candidate_codes:
         return False
-
-    return RolePermission.objects.filter(
-        role__in=_active_roles_qs(user, business),
-        permission__code__in=candidate_codes,
-        permission__is_active=True,
-    ).exists()
+    effective_codes = get_user_effective_permission_codes(user, business)
+    return bool(effective_codes) and (
+        getattr(user, "is_superuser", False)
+        or any(code in effective_codes for code in candidate_codes)
+    )
 
 
 def users_with_permission(business, permission_code):
@@ -411,6 +432,7 @@ def update_role(
 
     if changed:
         role.save(update_fields=changed + ["updated_at"])
+        invalidate_permission_cache()
         if not skip_log:
             log_action(
                 actor,
@@ -490,6 +512,7 @@ def set_role_permissions(*, role, permissions, actor=None, skip_log=False):
             [RolePermission(role=role, permission=perm) for perm in perms],
             ignore_conflicts=True,
         )
+    invalidate_permission_cache()
 
     if not skip_log:
         log_action(
@@ -519,7 +542,9 @@ def assign_user_role(*, user, role, business, actor=None):
         raise ValueError("Роль принадлежит другому бизнесу.")
     if role.is_archived or not role.is_active:
         raise ValueError("Нельзя назначить архивную или неактивную роль.")
-    user_role, _ = UserRole.objects.get_or_create(user=user, role=role, business=business)
+    user_role, created = UserRole.objects.get_or_create(user=user, role=role, business=business)
+    if created:
+        invalidate_permission_cache()
     log_action(
         actor,
         "user.role.assign",
@@ -539,6 +564,7 @@ def remove_user_role(*, user_role, actor=None):
         before={"role": user_role.role.name, "role_id": user_role.role_id, "user_id": user_role.user_id},
     )
     user_role.delete()
+    invalidate_permission_cache()
 
 
 def _validate_employee_store(business, store):
@@ -559,6 +585,9 @@ def create_employee_profile(*, user, business, default_store=None, telegram_chat
         telegram_chat_id=telegram_chat_id,
         is_active=is_active,
     )
+    invalidate_permission_cache()
+    from core.utils import invalidate_store_access_cache
+    invalidate_store_access_cache()
     log_action(actor, "employee.create", profile, after={"user": str(user)})
     return profile
 
@@ -584,6 +613,9 @@ def update_employee_profile(*, profile, default_store=_UNSET, stores=_UNSET, tel
     if is_active is not None:
         profile.is_active = is_active
     profile.save(update_fields=["default_store", "telegram_chat_id", "is_active"])
+    invalidate_permission_cache()
+    from core.utils import invalidate_store_access_cache
+    invalidate_store_access_cache()
     if stores is not _UNSET:
         set_employee_stores(profile=profile, stores=stores, actor=actor)
     log_action(actor, "employee.update", profile, before=before, after={"default_store": profile.default_store_id, "telegram_chat_id": profile.telegram_chat_id, "is_active": profile.is_active})
@@ -794,6 +826,10 @@ def update_user_account(*, user, email=None, first_name=None, last_name=None, is
     if is_active is not None:
         user.is_active = is_active
     user.save(update_fields=["email", "first_name", "last_name", "is_active"])
+    if before["is_active"] != user.is_active:
+        invalidate_permission_cache()
+        from core.utils import invalidate_store_access_cache
+        invalidate_store_access_cache()
     log_action(actor, "user.update", user, before=before, after={"email": user.email})
     return user
 
@@ -824,6 +860,7 @@ def set_user_roles(*, user, business, roles, actor=None):
         [UserRole(user=user, role=role, business=business) for role in roles],
         ignore_conflicts=True,
     )
+    invalidate_permission_cache()
     after_ids = sorted(role_ids)
     log_action(
         actor,
@@ -852,6 +889,8 @@ def set_employee_stores(*, profile, stores, actor=None):
             raise ValueError("Default store must be assigned to the employee.")
     before_ids = list(profile.stores.values_list("pk", flat=True))
     profile.stores.set(stores)
+    from core.utils import invalidate_store_access_cache
+    invalidate_store_access_cache()
     log_action(actor, "employee.stores.set", profile, before={"store_ids": before_ids}, after={"store_ids": sorted(store.pk for store in stores)})
 
 
