@@ -1168,3 +1168,25 @@ def lookup_price(*, store, user, barcode, catalog_only):
         "price": str(item.sell_price), "currency": store.business.currency_code,
         "sizes": list(dict.fromkeys(v.size.name for v in sizes if v.color_label == item.color_label)),
     }
+
+
+def search_price_catalog(*, store, user, query, catalog_only):
+    from accounts.services import apply_product_ownership_scope
+
+    query = (query or "").strip()
+    if not query or len(query) > 100:
+        return []
+    variants = search_variants(store=store, query=query, limit=None).filter(product__is_active=True)
+    if catalog_only:
+        variants = apply_product_ownership_scope(variants, user=user, business=store.business)
+    grouped = {}
+    for variant in variants[:100]:
+        group = grouped.setdefault(variant.product_id, {"name": variant.product.name, "variants": []})
+        group["variants"].append({
+            "color": variant.color_label, "pattern": variant.print_label, "size": variant.size.name,
+            "barcode": variant.barcode, "stock": variant.on_hand_qty, "price": str(variant.sell_price),
+        })
+    result = list(grouped.values())
+    for group in result:
+        group["variant_count"] = len(group["variants"])
+    return result[:12]

@@ -4,7 +4,7 @@
   const get = selector => dialog.querySelector(selector);
   const video = get('video'), status = get('[data-status]'), result = get('[data-result]');
   const start = get('[data-start]'), code = get('input');
-  let target, generation = 0, timer, library;
+  let target, generation = 0, timer, searchTimer, library;
 
   function loadReader() {
     if (!library) library = new Promise((resolve, reject) => {
@@ -28,6 +28,60 @@
     const node = document.createElement(tag);
     node.textContent = value;
     result.append(node);
+  }
+  function renderProducts(products) {
+    result.replaceChildren();
+    if (!products.length) {
+      status.textContent = 'Товары не найдены.';
+      return;
+    }
+    status.textContent = '';
+    for (const product of products) {
+      const card = document.createElement('section');
+      card.className = 'price-product-result';
+      const heading = document.createElement('header');
+      const name = document.createElement('h3');
+      name.textContent = product.name;
+      const count = document.createElement('span');
+      count.className = 'badge';
+      count.textContent = `${product.variant_count} ${product.variant_count === 1 ? 'вариант' : 'варианта'}`;
+      heading.append(name, count);
+      card.append(heading);
+      for (const variant of product.variants) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'price-variant-result';
+        const details = [variant.color, variant.pattern, variant.size].filter(Boolean).join(' · ');
+        const description = document.createElement('span');
+        description.textContent = details || 'Без дополнительных характеристик';
+        const price = document.createElement('strong');
+        price.textContent = Number(variant.price).toLocaleString('ru-RU', {maximumFractionDigits: 2}) + ' ' + dialog.dataset.currency;
+        const stock = document.createElement('span');
+        stock.className = variant.stock > 0 ? 'price-stock' : 'price-stock is-empty';
+        stock.textContent = variant.stock > 0 ? `Остаток: ${variant.stock} шт.` : 'Нет в наличии';
+        row.append(description, price, stock);
+        row.addEventListener('click', () => lookup(variant.barcode));
+        card.append(row);
+      }
+      result.append(card);
+    }
+  }
+  async function searchProducts(value) {
+    const query = value.trim();
+    if (!query || target) return;
+    const current = generation;
+    status.textContent = 'Ищем товары и варианты…';
+    try {
+      const response = await fetch(dialog.dataset.price + '?q=' + encodeURIComponent(query), {cache:'no-store'});
+      if (response.redirected) throw new Error('Войдите в магазин заново.');
+      const data = await response.json();
+      if (current !== generation || code.value.trim() !== query) return;
+      if (!response.ok) throw new Error(data.error || 'Не удалось найти товар.');
+      renderProducts(data.products || []);
+    } catch (error) {
+      if (current === generation) status.textContent = error instanceof TypeError || error instanceof SyntaxError
+        ? 'Проверьте соединение и повторите поиск.' : error.message;
+    }
   }
   async function lookup(value) {
     if (!value) return;
@@ -170,12 +224,32 @@
   function open(field = null) {
     target = field;
     get('h2').textContent = field ? 'Сканировать товар' : 'Проверить цену';
-    get('button[type=submit]').textContent = field ? 'Использовать код' : 'Проверить';
+    get('label[for=scan-code]').textContent = field ? 'Название товара или штрихкод' : 'Название товара';
+    code.placeholder = field ? 'Введите название или штрихкод' : 'Начните вводить название';
+    get('button[type=submit]').textContent = field ? 'Использовать товар' : 'Найти товар';
     start.textContent = 'Включить камеру';
+    code.value = '';
+    result.replaceChildren();
     dialog.showModal();
     scan();
   }
-  get('form').onsubmit = event => { event.preventDefault(); lookup(code.value.trim()); };
+  code.addEventListener('input', () => {
+    if (target) return;
+    stop();
+    clearTimeout(searchTimer);
+    start.textContent = 'Сканировать снова';
+    result.replaceChildren();
+    if (!code.value.trim()) {
+      status.textContent = 'Введите название товара, чтобы увидеть его варианты и остатки.';
+      return;
+    }
+    searchTimer = setTimeout(() => searchProducts(code.value), 220);
+  });
+  get('form').onsubmit = event => {
+    event.preventDefault();
+    if (target) lookup(code.value.trim());
+    else { clearTimeout(searchTimer); searchProducts(code.value); }
+  };
   get('[data-close]').onclick = () => dialog.close();
   start.onclick = scan;
   dialog.addEventListener('keydown', event => event.stopPropagation());
