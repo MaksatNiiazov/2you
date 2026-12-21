@@ -1,0 +1,83 @@
+(() => {
+  const sidebar = document.querySelector('#app-sidebar');
+  if (!sidebar) return;
+  const mobile = matchMedia('(max-width: 700px)');
+  const bar = document.createElement('nav');
+  bar.className = 'quick-tabs';
+  bar.setAttribute('aria-label', 'Быстрый доступ');
+  const links = [...sidebar.querySelectorAll('a.nav-item')];
+  for (const label of ['Главная', 'Касса', 'Каталог', 'Склад']) {
+    const link = links.find(a => a.textContent.trim() === label);
+    if (link) bar.append(link.cloneNode(true));
+  }
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.innerHTML = '<span aria-hidden="true">•••</span>Ещё';
+  more.setAttribute('aria-controls', sidebar.id);
+  more.onclick = () => document.querySelector('.mobile-menu').click();
+  bar.append(more);
+  document.body.append(bar);
+
+  const account = document.querySelector('.topbar > .inline');
+  const header = document.querySelector('.topbar');
+  const lines = document.querySelector('.purchase-lines-card');
+  const layout = document.querySelector('.purchase-detail-layout');
+  const summary = layout?.querySelector('.purchase-side');
+  function arrange() {
+    if (account) {
+      if (mobile.matches) sidebar.prepend(account);
+      else header.append(account);
+      account.classList.toggle('phone-account', mobile.matches);
+    }
+    if (summary && lines) {
+      if (mobile.matches) lines.after(summary);
+      else layout.append(summary);
+    }
+  }
+  arrange();
+  mobile.addEventListener('change', arrange);
+
+  const tables = document.querySelectorAll('.catalog-list-table-wrap, .stock-overview-table-wrap, .inventory-session-table-wrap, .purchasing-list-table-wrap, .purchase-lines-card .table-wrap');
+  tables.forEach(wrap => {
+    const table = wrap.querySelector('table');
+    if (!table?.tHead) return;
+    wrap.classList.add('phone-cards');
+    const headers = [...table.tHead.rows[0].cells];
+    const selectAll = table.tHead.querySelector('input[type=checkbox]:enabled');
+    if (selectAll) {
+      wrap.classList.add('with-selection');
+      const label = document.createElement('label');
+      label.htmlFor = selectAll.id;
+      label.textContent = selectAll.getAttribute('aria-label') || 'Выбрать все';
+      selectAll.after(label);
+    }
+    let group;
+    for (const row of table.tBodies[0].rows) {
+      if (row.matches('.product-group-row')) {
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'variant-toggle btn btn-secondary';
+        const variants = [];
+        group = variants;
+        const title = row.querySelector('.product-group-title').textContent.trim();
+        const expand = open => {
+          toggle.setAttribute('aria-expanded', String(open));
+          toggle.textContent = open ? 'Скрыть варианты ▴' : 'Показать варианты ▾';
+          toggle.setAttribute('aria-label', toggle.textContent + ' — ' + title);
+          variants.forEach(item => item.classList.toggle('folded', !open));
+        };
+        toggle.onclick = () => expand(toggle.getAttribute('aria-expanded') !== 'true');
+        row.querySelector('.product-group-heading').append(toggle);
+        expand(false);
+      } else if (row.matches('.variant-detail-row') && group) {
+        group.push(row);
+        row.classList.add('folded');
+      }
+      for (const cell of row.cells) {
+        if (cell.colSpan !== 1) continue;
+        const head = headers[cell.cellIndex];
+        cell.dataset.caption = head?.querySelector('input') ? 'Выбрать' : head?.textContent.trim() || '';
+      }
+    }
+  });
+})();

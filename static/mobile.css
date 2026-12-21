@@ -1,0 +1,45 @@
+.quick-tabs, .phone-cards .variant-toggle, .phone-cards thead label {display:none}
+@media screen and (max-width:700px) {
+  :root {--tabs-height:calc(60px + env(safe-area-inset-bottom,0px))}
+  body {padding-bottom:var(--tabs-height)}
+  html {scroll-padding-bottom:calc(var(--tabs-height) + 14px)}
+  .app .topbar {padding:10px 14px;gap:12px;align-items:center}
+  .topbar .breadcrumbs,.topbar .page-subtitle,.pos-shortcuts {display:none}
+  .topbar .page-title {font-size:19px;margin:0}
+  .topbar .mobile-menu {width:44px;height:44px;font-size:18px}
+  .sidebar .phone-account {display:flex;flex-wrap:wrap;gap:8px;padding:12px;background:var(--surface);border-radius:12px;margin:8px}
+  .quick-tabs {display:flex;position:fixed;inset:auto 0 0;z-index:40;background:var(--surface);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom,0px)}
+  .quick-tabs :is(a.nav-item,button) {display:flex;align-items:center;justify-content:center;flex:1;flex-direction:column;gap:3px;margin:0;padding:0;min-width:0;height:59px;color:var(--text-muted);font-weight:600;line-height:1.2;font-family:inherit;font-size:11px;background:transparent;border:0;text-decoration:none}
+  .quick-tabs .nav-icon,.quick-tabs button span {height:21px;width:21px;color:inherit}
+  .quick-tabs a.nav-item.active {color:var(--primary);background:var(--accent-soft)}
+  .nav-open .quick-tabs,body:has(.modal:not(.is-hidden)) .quick-tabs {display:none}
+  .app input:not([type=checkbox],[type=radio]),.app select,.app textarea {font-size:16px}
+  .app .btn,.phone-account button,.purchase-clear-button {min-height:44px}
+  .app .pos-side {bottom:calc(var(--tabs-height) + 4px)}
+  .app .pos-layout:has(#lookup-results:not(.is-hidden)) .pos-side {position:static}
+  .app #lookup-results {position:static;max-height:none}
+  .app .lookup-results .lookup-option {grid-template-columns:1fr;grid-template-areas:"main" "stock" "action";gap:6px}
+  .purchase-side {margin-top:16px}
+  .purchase-step-heading {flex-wrap:wrap}
+  .purchase-step-copy {flex:1 1 65%}
+  .app .phone-cards {border:none;overflow:visible;background:none}
+  .phone-cards :is(table,tbody,tr,td,th) {display:block;width:100%!important;min-width:0!important;box-sizing:border-box;white-space:normal!important;overflow-wrap:anywhere}
+  .phone-cards thead,.phone-cards thead th,.phone-cards tr.folded {display:none}
+  .phone-cards.with-selection thead {display:block}
+  .phone-cards.with-selection thead th:has(input) {display:flex;gap:10px;align-items:center;text-align:left}
+  .phone-cards thead label {display:flex;align-items:center;min-height:44px;font-size:13px}
+  .phone-cards input[type=checkbox] {width:22px;height:22px}
+  .phone-cards tbody tr {border:1px solid var(--border);border-radius:12px;margin:10px 0;padding:10px;background:var(--surface)}
+  .phone-cards tbody tr.variant-detail-row {border-left:3px solid var(--primary)}
+  .phone-cards .table tbody tr td {padding:7px 2px;text-align:left;border:0;font-size:13px;background:transparent}
+  .phone-cards td[data-caption]:not([data-caption=""])::before {content:attr(data-caption);display:block;color:var(--text-muted);font-size:12px;font-weight:500;margin-bottom:3px}
+  .phone-cards .product-group-heading,.phone-cards .product-group-main {display:flex;flex-direction:column;align-items:stretch;gap:8px;white-space:normal}
+  .phone-cards .product-group-title {font-size:16px;white-space:normal}
+  .phone-cards .variant-toggle {display:flex;color:var(--primary)}
+  .phone-cards td :is(input,select,.btn,img) {max-width:100%}
+  .phone-cards td .inline {flex-wrap:wrap}
+  .app .pagination > * {min-width:0;max-width:100%;flex-wrap:wrap;gap:5px}
+  .app .quick-tabs .nav-icon, .quick-tabs a.active .nav-icon {color:inherit}
+  .app .phone-cards .product-group-heading .btn {min-height:44px}
+  .app .purchase-search-field .shipment-lookup-option {min-height:44px}
+}
