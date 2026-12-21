@@ -63,6 +63,40 @@
         ? 'Проверьте соединение и повторите поиск.' : error.message;
     }
   }
+  function createFrameReader(z) {
+    const reader = new z.MultiFormatReader();
+    const formats = ['EAN_13','EAN_8','UPC_A','CODE_128','CODE_39','ITF'].map(k => z.BarcodeFormat[k]);
+    reader.setHints(new Map([[z.DecodeHintType.POSSIBLE_FORMATS, formats]]));
+    function decode(bytes, width, height) {
+      const source = new z.RGBLuminanceSource(bytes, width, height);
+      try {
+        return reader.decodeWithState(new z.BinaryBitmap(new z.HybridBinarizer(source))).getText();
+      } catch (e) {
+        if (e instanceof z.NotFoundException || e instanceof z.ChecksumException || e instanceof z.FormatException) return '';
+        throw e;
+      } finally {
+        reader.reset();
+      }
+    }
+    return ({data, width, height}, attempt) => {
+      // Alternate orientation without relying on device rotation or screen lock.
+      const rotate = attempt % 2;
+      const w = rotate ? height : width, h = rotate ? width : height;
+      const pixels = new Uint8ClampedArray(w*h);
+      for (let y=0, i=0; y<height; y++) {
+        for (let x=0; x<width; x++, i+=4) {
+          const offset = rotate ? x*w + height-1-y : y*w+x;
+          pixels[offset] = (data[i]*77 + data[i+1]*150 + data[i+2]*29) >> 8;
+        }
+      }
+      const raw = decode(pixels, w, h);
+      if (raw) return raw;
+      // Screen moiré and narrow bars can defeat local binarization.
+      const threshold = [112, 96, 124, 152][Math.floor(attempt/2) % 4];
+      for (let i=0; i<pixels.length; i++) pixels[i] = pixels[i] < threshold ? 0 : 255;
+      return decode(pixels, w, h);
+    };
+  }
   async function scan() {
     stop();
     const current = generation;
@@ -82,24 +116,44 @@
       video.srcObject = stream;
       const [z] = await Promise.all([loadReader(),video.play()]);
       if (current !== generation) return;
-      const formats = ['EAN_13','EAN_8','UPC_A','CODE_128','CODE_39','ITF'].map(k => z.BarcodeFormat[k]);
-      const reader = new z.BrowserMultiFormatReader(new Map([[z.DecodeHintType.POSSIBLE_FORMATS,formats]]));
-      status.textContent = 'Держите штрихкод горизонтально по центру кадра.';
+      const read = createFrameReader(z);
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d', {willReadFrequently:true});
+      const started = performance.now();
+      status.textContent = 'Телефон можно держать вертикально. Поместите весь код в рамку.';
       let previous = '';
+      let lastSeen = 0;
+      let attempt = 0;
       function frame() {
         if (current !== generation) return;
         try {
-          const value = reader.decode(video).getText();
-          if (value && previous === value) return lookup(value);
-          previous = value;
-        } catch (e) {
-          if (!(e instanceof z.NotFoundException || e instanceof z.ChecksumException || e instanceof z.FormatException)) {
-            stop();
-            status.textContent = 'Не удалось прочитать кадр. Повторите или введите код вручную.';
-            return;
+          const w = video.videoWidth, h = video.videoHeight;
+          if (w && h && video.readyState >= 2) {
+            // Match object-fit: cover so off-screen labels cannot be selected.
+            const scale = Math.min(w / video.clientWidth, h / video.clientHeight);
+            const width = Math.round(video.clientWidth * scale);
+            const height = Math.round(video.clientHeight * scale);
+            if (canvas.width !== width || canvas.height !== height) {
+              canvas.width = width;
+              canvas.height = height;
+            }
+            context.drawImage(video, (w-width)/2, (h-height)/2, width, height, 0, 0, width, height);
+            const value = read(context.getImageData(0, 0, width, height), attempt++);
+            const now = performance.now();
+            if (value && previous === value && now-lastSeen < 1800) return lookup(value);
+            if (value) {
+              previous = value;
+              lastSeen = now;
+            } else if (now-started > 4500) {
+              status.textContent = 'Попробуйте немного отдалить камеру. В рамке должен быть один штрихкод целиком.';
+            }
           }
+        } catch (e) {
+          stop();
+          status.textContent = 'Не удалось прочитать кадр. Повторите или введите код вручную.';
+          return;
         }
-        timer = setTimeout(frame, 230);
+        timer = setTimeout(frame, 120);
       }
       frame();
     } catch (e) {
