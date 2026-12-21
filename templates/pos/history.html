@@ -41,18 +41,16 @@
                 · {{ selected_type_label }}
             </small>
         </span>
-        <span class="badge">{% if active_filter_count %}Изменить · {{ active_filter_count }}{% else %}Настроить{% endif %}</span>
+        <span class="badge">
+            <span class="pos-history-filter-closed">{% if active_filter_count %}Изменить · {{ active_filter_count }}{% else %}Настроить{% endif %}</span>
+            <span class="pos-history-filter-open">Свернуть</span>
+        </span>
     </summary>
     <div class="pos-history-filters-content">
         <div class="pos-history-filters-head">
             <div class="help-text">
-                По умолчанию — операции за сегодня, {% if can_view_all_cashiers %}по всем кассирам{% else %}только ваши{% endif %}, всех типов.
-                При необходимости задайте период, кассира, чек или тип операции.
-            </div>
-            <div class="pos-history-tags">
-                <span class="badge">Продажи</span>
-                <span class="badge">Возвраты</span>
-                <span class="badge">Смены кассы</span>
+                По умолчанию показаны все операции за сегодня{% if can_view_all_cashiers %} по всем кассирам{% else %} только ваши{% endif %}.
+                При необходимости задайте период, кассира, номер чека или тип операции.
             </div>
         </div>
         <form method="get" class="form">

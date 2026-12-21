@@ -54,6 +54,9 @@
 .pos-history-filters-summary::after {content:"";width:8px;height:8px;flex:none;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin:-4px 4px 0 0}
 .pos-history-filters[open] .pos-history-filters-summary::after {transform:rotate(225deg);margin:4px 4px 0 0}
 .pos-history-filters-summary .badge {flex:none;font-size:11px}
+.pos-history-filter-open {display:none}
+.pos-history-filters[open] .pos-history-filter-closed {display:none}
+.pos-history-filters[open] .pos-history-filter-open {display:inline}
 .pos-history-filters-content {padding:0 16px 16px;border-top:1px solid var(--border)}
 .pos-history-filters-head {padding:14px 0}
 .pos-history-day-link {min-height:42px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
