@@ -248,6 +248,16 @@ def history(request, store_id):
     receipt_id, receipt_raw = _parse_int(receipt_raw, "Чек")
 
     query = (request.GET.get("q") or "").strip()
+    active_filter_count = sum(
+        bool(value)
+        for value in (
+            request.GET.get("from") or request.GET.get("to"),
+            cashier_id,
+            op_type,
+            receipt_id,
+            query,
+        )
+    )
 
     def _apply_date_filters(qs, field_name):
         if date_from:
@@ -567,6 +577,10 @@ def history(request, store_id):
         {"id": user.id, "label": _user_label(user)}
         for user in sorted(cashier_users, key=lambda user: _user_label(user).lower())
     ]
+    selected_cashier_label = next(
+        (cashier["label"] for cashier in cashier_options if cashier["id"] == cashier_id),
+        "",
+    )
 
     page_obj, page_size, page_sizes, query_params = paginate_queryset(request, operations)
     page_numbers = build_page_window(page_obj)
@@ -591,6 +605,8 @@ def history(request, store_id):
             "next_day_url": _day_url(history_day + timedelta(days=1)),
             "day_jump_filters": day_jump_filters,
             "cashier_id": str(cashier_id) if cashier_id else "",
+            "selected_cashier_label": selected_cashier_label,
+            "active_filter_count": active_filter_count,
             "receipt_id": str(receipt_id) if receipt_id else "",
             "query": query,
             "page_obj": page_obj,

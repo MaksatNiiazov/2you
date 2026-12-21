@@ -31,66 +31,76 @@
         <button class="btn" type="submit">Открыть</button>
     </form>
 </nav>
-<div class="card mb-18 pos-history-filters">
-    <div class="pos-history-filters-head">
-        <div>
-            <h3>Фильтры</h3>
+<details class="card mb-18 pos-history-filters">
+    <summary class="pos-history-filters-summary">
+        <span class="pos-history-filter-summary-copy">
+            <strong>Фильтры</strong>
+            <small>
+                {% if history_day == today %}Сегодня{% else %}{{ history_day|date:"d.m.Y" }}{% endif %}
+                · {% if cashier_id %}{{ selected_cashier_label }}{% elif can_view_all_cashiers %}Все кассиры{% else %}Ваши операции{% endif %}
+                · {{ selected_type_label }}
+            </small>
+        </span>
+        <span class="badge">{% if active_filter_count %}Изменить · {{ active_filter_count }}{% else %}Настроить{% endif %}</span>
+    </summary>
+    <div class="pos-history-filters-content">
+        <div class="pos-history-filters-head">
             <div class="help-text">
-                По умолчанию: сегодня, {% if can_view_all_cashiers %}все кассиры{% else %}ваши операции{% endif %} и все типы.
-                Настройте дату, кассира, чек или тип по желанию.
+                По умолчанию — операции за сегодня, {% if can_view_all_cashiers %}по всем кассирам{% else %}только ваши{% endif %}, всех типов.
+                При необходимости задайте период, кассира, чек или тип операции.
+            </div>
+            <div class="pos-history-tags">
+                <span class="badge">Продажи</span>
+                <span class="badge">Возвраты</span>
+                <span class="badge">Смены кассы</span>
             </div>
         </div>
-        <div class="pos-history-tags">
-            <span class="badge">Продажи</span>
-            <span class="badge">Возвраты</span>
-            <span class="badge">Смены кассы</span>
-        </div>
+        <form method="get" class="form">
+            <div class="grid three">
+                <div class="field">
+                    <label>Дата с</label>
+                    <input type="date" name="from" value="{{ date_from }}" />
+                </div>
+                <div class="field">
+                    <label>Дата по</label>
+                    <input type="date" name="to" value="{{ date_to }}" />
+                </div>
+                <div class="field">
+                    <label>Кассир</label>
+                    <select name="cashier">
+                        <option value="">{% if can_view_all_cashiers %}Все кассиры{% else %}Мои операции{% endif %}</option>
+                        {% for cashier in cashiers %}
+                            <option value="{{ cashier.id }}" {% if cashier_id == cashier.id|stringformat:"s" %}selected{% endif %}>
+                                {{ cashier.label }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="field">
+                    <label>Тип операции</label>
+                    <select name="type">
+                        <option value="">Все</option>
+                        {% for code, label in operation_types %}
+                            <option value="{{ code }}" {% if selected_type == code %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="field">
+                    <label>Номер чека</label>
+                    <input type="number" name="receipt" min="1" value="{{ receipt_id }}" />
+                </div>
+                <div class="field">
+                    <label>Поиск (чек или товар)</label>
+                    <input type="text" name="q" value="{{ query }}" />
+                </div>
+            </div>
+            <div class="card-actions">
+                <button class="btn" type="submit">Применить</button>
+                <a class="btn btn-secondary" href="{% url 'pos:history' store.id %}">Сбросить</a>
+            </div>
+        </form>
     </div>
-    <form method="get" class="form">
-        <div class="grid three">
-            <div class="field">
-                <label>Дата с</label>
-                <input type="date" name="from" value="{{ date_from }}" />
-            </div>
-            <div class="field">
-                <label>Дата по</label>
-                <input type="date" name="to" value="{{ date_to }}" />
-            </div>
-            <div class="field">
-                <label>Кассир</label>
-                <select name="cashier">
-                    <option value="">{% if can_view_all_cashiers %}Все кассиры{% else %}Мои операции{% endif %}</option>
-                    {% for cashier in cashiers %}
-                        <option value="{{ cashier.id }}" {% if cashier_id == cashier.id|stringformat:"s" %}selected{% endif %}>
-                            {{ cashier.label }}
-                        </option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="field">
-                <label>Тип операции</label>
-                <select name="type">
-                    <option value="">Все</option>
-                    {% for code, label in operation_types %}
-                        <option value="{{ code }}" {% if selected_type == code %}selected{% endif %}>{{ label }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="field">
-                <label>Номер чека</label>
-                <input type="number" name="receipt" min="1" value="{{ receipt_id }}" />
-            </div>
-            <div class="field">
-                <label>Поиск (чек или товар)</label>
-                <input type="text" name="q" value="{{ query }}" />
-            </div>
-        </div>
-        <div class="card-actions">
-            <button class="btn" type="submit">Применить</button>
-            <a class="btn btn-secondary" href="{% url 'pos:history' store.id %}">Сбросить</a>
-        </div>
-    </form>
-</div>
+</details>
 
 {% if operations %}
     <div class="card pos-history-table-card">

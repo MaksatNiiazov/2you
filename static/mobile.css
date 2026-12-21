@@ -45,6 +45,17 @@
 }
 
 .pos-history-day-nav {display:grid;grid-template-columns:auto minmax(120px,1fr) auto;align-items:center;gap:12px;margin-bottom:16px;padding:14px 16px}
+.pos-history-filters {padding:0;overflow:hidden}
+.pos-history-filters-summary {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:62px;padding:12px 16px;margin:0!important;cursor:pointer;list-style:none}
+.pos-history-filters-summary::-webkit-details-marker {display:none}
+.pos-history-filter-summary-copy {display:grid;gap:3px;min-width:0}
+.pos-history-filter-summary-copy strong {font-size:15px}
+.pos-history-filter-summary-copy small {color:var(--text-muted);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.pos-history-filters-summary::after {content:"";width:8px;height:8px;flex:none;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin:-4px 4px 0 0}
+.pos-history-filters[open] .pos-history-filters-summary::after {transform:rotate(225deg);margin:4px 4px 0 0}
+.pos-history-filters-summary .badge {flex:none;font-size:11px}
+.pos-history-filters-content {padding:0 16px 16px;border-top:1px solid var(--border)}
+.pos-history-filters-head {padding:14px 0}
 .pos-history-day-link {min-height:42px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
 .pos-history-day-link.is-current {color:var(--primary);border-color:var(--primary)}
 .pos-history-day-link.is-disabled {opacity:.45;pointer-events:none}
@@ -59,6 +70,10 @@
 .pos-history-date-form input {min-height:42px}
 .pos-history-date-form .btn {min-height:42px}
 @media screen and (max-width:700px) {
+  .pos-history-filters-summary {min-height:58px;padding:12px}
+  .pos-history-filter-summary-copy small {font-size:11px}
+  .pos-history-filters-summary .badge {padding:5px 7px;font-size:10px}
+  .pos-history-filters-content {padding:0 12px 12px}
   .pos-history-day-nav {grid-template-columns:1fr auto 1fr;gap:6px;padding:12px}
   .pos-history-day-link {padding:0 8px;min-width:0;font-size:12px}
   .pos-history-date-form {justify-content:stretch}
