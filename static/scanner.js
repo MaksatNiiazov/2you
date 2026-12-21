@@ -24,11 +24,6 @@
     video.hidden = true;
     start.hidden = false;
   }
-  function line(tag, value) {
-    const node = document.createElement(tag);
-    node.textContent = value;
-    result.append(node);
-  }
   function renderProducts(products) {
     result.replaceChildren();
     if (!products.length) {
@@ -70,6 +65,54 @@
       result.append(card);
     }
   }
+  function renderScannedProduct(product) {
+    result.replaceChildren();
+    const variants = product.variants?.length ? product.variants : [product];
+    const card = document.createElement('section');
+    card.className = 'price-product-result';
+    const heading = document.createElement('header');
+    const name = document.createElement('h3');
+    name.textContent = product.name;
+    const count = document.createElement('span');
+    count.className = 'badge';
+    const remainder = variants.length % 100;
+    const lastDigit = variants.length % 10;
+    const variantWord = remainder > 10 && remainder < 15 ? 'вариантов'
+      : lastDigit === 1 ? 'вариант' : lastDigit > 1 && lastDigit < 5 ? 'варианта' : 'вариантов';
+    count.textContent = `${variants.length} ${variantWord}`;
+    heading.append(name, count);
+    card.append(heading);
+
+    const label = document.createElement('p');
+    label.className = 'price-variants-label';
+    label.textContent = 'Отсканированный вариант и другие варианты товара:';
+    card.append(label);
+    for (const variant of variants) {
+      const selected = variant.barcode === product.barcode;
+      const row = document.createElement(selected ? 'div' : 'button');
+      if (!selected) row.type = 'button';
+      row.className = 'price-variant-result' + (selected ? ' is-selected' : '');
+      const details = [variant.color, variant.pattern, variant.size].filter(Boolean).join(' · ');
+      const description = document.createElement('span');
+      description.textContent = details || 'Без дополнительных характеристик';
+      const price = document.createElement('strong');
+      price.textContent = Number(variant.price).toLocaleString('ru-RU', {maximumFractionDigits:2}) + ' ' + dialog.dataset.currency;
+      const stock = document.createElement('span');
+      stock.className = variant.stock > 0 ? 'price-stock' : 'price-stock is-empty';
+      stock.textContent = variant.stock > 0 ? `Остаток: ${variant.stock} шт.` : 'Нет в наличии';
+      row.append(description, price, stock);
+      if (selected) {
+        const marker = document.createElement('span');
+        marker.className = 'price-variant-current';
+        marker.textContent = 'Отсканирован';
+        row.append(marker);
+      } else {
+        row.addEventListener('click', () => lookup(variant.barcode));
+      }
+      card.append(row);
+    }
+    result.append(card);
+  }
   async function searchProducts(value) {
     const query = value.trim();
     if (!query || target) return;
@@ -110,12 +153,7 @@
       if (current !== generation) return;
       if (!response.ok) throw new Error(data.error || 'Не удалось получить цену.');
       status.textContent = '';
-      line('h3', data.name);
-      line('div', [data.color,data.pattern,data.size].filter(Boolean).join(' · '));
-      line('strong', Number(data.price).toLocaleString('ru-RU',{maximumFractionDigits:2}) + ' ' + data.currency);
-      line('div', data.stock > 0 ? 'В наличии: ' + data.stock + ' шт.' : 'Нет в наличии');
-      line('small', 'Штрихкод ' + data.barcode);
-      if (data.sizes.length) line('div', 'Другие размеры в наличии: ' + data.sizes.join(', '));
+      renderScannedProduct(data);
     } catch (error) {
       if (current === generation) status.textContent = error instanceof TypeError || error instanceof SyntaxError
         ? 'Проверьте соединение и повторите поиск.' : error.message;

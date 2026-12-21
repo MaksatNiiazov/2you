@@ -41,4 +41,8 @@
 #scan-dialog .price-variant-result strong {font-size:15px;color:var(--primary);text-align:right;white-space:nowrap}
 #scan-dialog .price-variant-result .price-stock {grid-column:1/-1;font-size:13px;color:var(--text-muted)}
 #scan-dialog .price-variant-result .price-stock.is-empty {color:var(--danger,#b42318)}
+#scan-dialog .price-variants-label {margin:2px 0 0;color:var(--text-muted);font-size:13px;line-height:1.4}
+#scan-dialog .price-variant-result.is-selected {border-color:var(--primary);background:var(--accent-soft);cursor:default}
+#scan-dialog .price-variant-result.is-selected {font:inherit}
+#scan-dialog .price-variant-current {grid-column:1/-1;color:var(--primary);font-size:12px;font-weight:700}
 #scan-dialog .price-variant-result:focus-visible {outline:3px solid var(--primary);outline-offset:2px}

@@ -1158,15 +1158,24 @@ def lookup_price(*, store, user, barcode, catalog_only):
             break
     else:
         return None
-    sizes = variants.filter(
-        product_id=item.product_id, color_id=item.color_id, print_pattern_id=item.print_pattern_id,
-        on_hand_qty__gt=0,
-    ).exclude(size_id=item.size_id).order_by("size__sort_order", "size__name")
+    product_variants = variants.filter(product_id=item.product_id).order_by(
+        "color__name", "print_pattern__name", "size__sort_order", "size__name",
+    )
     return {
         "name": item.product.name, "color": item.color_label, "pattern": item.print_label,
         "size": item.size.name, "barcode": item.barcode, "stock": item.on_hand_qty,
         "price": str(item.sell_price), "currency": store.business.currency_code,
-        "sizes": list(dict.fromkeys(v.size.name for v in sizes if v.color_label == item.color_label)),
+        "variants": [
+            {
+                "color": variant.color_label,
+                "pattern": variant.print_label,
+                "size": variant.size.name,
+                "barcode": variant.barcode,
+                "stock": variant.on_hand_qty,
+                "price": str(variant.sell_price),
+            }
+            for variant in product_variants
+        ],
     }
 
 
