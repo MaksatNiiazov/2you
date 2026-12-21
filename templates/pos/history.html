@@ -4,6 +4,30 @@
 {% block page_subtitle %}Продажи, возвраты и смены кассы{% endblock %}
 
 {% block content %}
+<nav class="card pos-history-day-nav" aria-label="Переход по датам истории кассы">
+    <a class="btn btn-secondary pos-history-day-link" href="{{ previous_day_url }}" aria-label="Предыдущий день">← День</a>
+    <div class="pos-history-day-current" aria-live="polite">
+        <span>{% if history_day == today %}Сегодня{% else %}Выбранный день{% endif %}</span>
+        <strong>{{ history_day|date:"d.m.Y" }}</strong>
+        {% if history_day != today %}<a class="pos-history-today-link" href="{{ today_url }}">К сегодняшнему дню</a>{% endif %}
+        <small>Всего: {{ page_obj.paginator.count }}</small>
+    </div>
+    {% if history_day < today %}
+        <a class="btn btn-secondary pos-history-day-link" href="{{ next_day_url }}" aria-label="Следующий день">День →</a>
+    {% else %}
+        <span class="btn btn-secondary pos-history-day-link is-disabled" aria-disabled="true">День →</span>
+    {% endif %}
+    <form method="get" action="{% url 'pos:history' store.id %}" class="pos-history-date-form">
+        {% for name, value in day_jump_filters %}
+            {% if value %}<input type="hidden" name="{{ name }}" value="{{ value }}" />{% endif %}
+        {% endfor %}
+        <div class="field">
+            <label for="history-day-input">Перейти к дате</label>
+            <input id="history-day-input" type="date" name="day" value="{{ history_day|date:'Y-m-d' }}" required />
+        </div>
+        <button class="btn" type="submit">Открыть</button>
+    </form>
+</nav>
 <div class="card mb-18 pos-history-filters">
     <div class="pos-history-filters-head">
         <div>
@@ -144,7 +168,10 @@
     {% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}
 {% else %}
     <div class="card">
-        <div class="empty-state">Нет операций по выбранным фильтрам.</div>
+        <div class="empty-state">
+            <strong>{% if history_day == today %}Сегодня операций пока нет.{% else %}За этот день операций нет.{% endif %}</strong>
+            <span>Выберите другую дату или измените фильтры.</span>
+        </div>
     </div>
 {% endif %}
 {% endblock %}

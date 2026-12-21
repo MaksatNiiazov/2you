@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
@@ -8,6 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Prefetch, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.services import authenticate_cashier_for_store, get_cashiers_for_store
@@ -220,10 +221,20 @@ def history(request, store_id):
             messages.error(request, f"Некорректное значение: {label}.")
             return None, ""
 
-    date_from_raw = (request.GET.get("from") or "").strip()
-    date_to_raw = (request.GET.get("to") or "").strip()
-    date_from, date_from_raw = _parse_date(date_from_raw, "Начало")
-    date_to, date_to_raw = _parse_date(date_to_raw, "Конец")
+    today = timezone.localdate()
+    day_raw = (request.GET.get("day") or "").strip()
+    if day_raw:
+        selected_day, _ = _parse_date(day_raw, "Выбранный день")
+        date_from = date_to = selected_day
+        date_from_raw = date_to_raw = selected_day.isoformat() if selected_day else ""
+    else:
+        date_from_raw = (request.GET.get("from") or "").strip()
+        date_to_raw = (request.GET.get("to") or "").strip()
+        date_from, date_from_raw = _parse_date(date_from_raw, "Начало")
+        date_to, date_to_raw = _parse_date(date_to_raw, "Конец")
+    if not date_from and not date_to:
+        date_from = date_to = today
+        date_from_raw = date_to_raw = today.isoformat()
     if date_from and date_to and date_from > date_to:
         messages.error(request, "Дата начала больше даты окончания.")
         date_from, date_to = date_to, date_from
@@ -513,6 +524,22 @@ def history(request, store_id):
 
     operations.sort(key=lambda item: item["timestamp"], reverse=True)
 
+    history_day = date_to or date_from or today
+
+    def _day_url(target_day):
+        params = request.GET.copy()
+        for key in ("from", "to", "day", "page"):
+            params.pop(key, None)
+        params["day"] = target_day.isoformat()
+        return "?" + params.urlencode()
+
+    day_jump_filters = [
+        ("type", op_type),
+        ("cashier", cashier_raw),
+        ("receipt", receipt_raw),
+        ("q", query),
+    ]
+
     def _user_label(user):
         if not user:
             return ""
@@ -546,6 +573,12 @@ def history(request, store_id):
             "cashiers": cashier_options,
             "date_from": date_from_raw,
             "date_to": date_to_raw,
+            "today": today,
+            "history_day": history_day,
+            "previous_day_url": _day_url(history_day - timedelta(days=1)),
+            "today_url": _day_url(today),
+            "next_day_url": _day_url(history_day + timedelta(days=1)),
+            "day_jump_filters": day_jump_filters,
             "cashier_id": str(cashier_id) if cashier_id else "",
             "receipt_id": str(receipt_id) if receipt_id else "",
             "query": query,

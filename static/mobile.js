@@ -6,9 +6,14 @@
   bar.className = 'quick-tabs';
   bar.setAttribute('aria-label', 'Быстрый доступ');
   const links = [...sidebar.querySelectorAll('a.nav-item')];
-  for (const label of ['Главная', 'Касса', 'Каталог', 'Склад']) {
+  for (const label of ['Главная', 'Касса', 'Каталог', 'Склад', 'История кассы']) {
     const link = links.find(a => a.textContent.trim() === label);
-    if (link) bar.append(link.cloneNode(true));
+    if (link) {
+      const quickLink = link.cloneNode(true);
+      quickLink.setAttribute('aria-label', label);
+      if (label === 'История кассы') quickLink.querySelector('span')?.replaceChildren('История');
+      bar.append(quickLink);
+    }
   }
   const more = document.createElement('button');
   more.type = 'button';

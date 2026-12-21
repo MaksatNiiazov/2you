@@ -9,7 +9,7 @@
   .topbar .mobile-menu {width:44px;height:44px;font-size:18px}
   .sidebar .phone-account {display:flex;flex-wrap:wrap;gap:8px;padding:12px;background:var(--surface);border-radius:12px;margin:8px}
   .quick-tabs {display:flex;position:fixed;inset:auto 0 0;z-index:40;background:var(--surface);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom,0px)}
-  .quick-tabs :is(a.nav-item,button) {display:flex;align-items:center;justify-content:center;flex:1;flex-direction:column;gap:3px;margin:0;padding:0;min-width:0;height:59px;color:var(--text-muted);font-weight:600;line-height:1.2;font-family:inherit;font-size:11px;background:transparent;border:0;text-decoration:none}
+  .quick-tabs :is(a.nav-item,button) {display:flex;align-items:center;justify-content:center;flex:1;flex-direction:column;gap:3px;margin:0;padding:0;min-width:0;height:59px;color:var(--text-muted);font-weight:600;line-height:1.1;font-family:inherit;font-size:clamp(8px,2.55vw,10px);white-space:nowrap;background:transparent;border:0;text-decoration:none}
   .quick-tabs .nav-icon,.quick-tabs button span {height:21px;width:21px;color:inherit}
   .quick-tabs a.nav-item.active {color:var(--primary);background:var(--accent-soft)}
   .nav-open .quick-tabs,body:has(.modal:not(.is-hidden)) .quick-tabs {display:none}
@@ -42,6 +42,28 @@
   .app .quick-tabs .nav-icon, .quick-tabs a.active .nav-icon {color:inherit}
   .app .phone-cards .product-group-heading .btn {min-height:44px}
   .app .purchase-search-field .shipment-lookup-option {min-height:44px}
+}
+
+.pos-history-day-nav {display:grid;grid-template-columns:auto minmax(120px,1fr) auto;align-items:center;gap:12px;margin-bottom:16px;padding:14px 16px}
+.pos-history-day-link {min-height:42px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.pos-history-day-link.is-current {color:var(--primary);border-color:var(--primary)}
+.pos-history-day-link.is-disabled {opacity:.45;pointer-events:none}
+.pos-history-day-current {display:grid;justify-items:center;gap:2px;text-align:center}
+.pos-history-day-current span {font-size:10px;letter-spacing:.08em;color:var(--text-muted);font-weight:700;text-transform:uppercase}
+.pos-history-day-current strong {font-size:17px;font-variant-numeric:tabular-nums}
+.pos-history-day-current small {color:var(--text-muted);font-size:12px}
+.pos-history-today-link {font-size:12px;color:var(--primary);text-decoration:underline}
+.pos-history-date-form {grid-column:1/-1;display:flex;align-items:end;justify-content:center;gap:8px;margin-top:2px}
+.pos-history-date-form .field {display:grid;gap:5px;margin:0}
+.pos-history-date-form label {font-size:12px;color:var(--text-muted)}
+.pos-history-date-form input {min-height:42px}
+.pos-history-date-form .btn {min-height:42px}
+@media screen and (max-width:700px) {
+  .pos-history-day-nav {grid-template-columns:1fr auto 1fr;gap:6px;padding:12px}
+  .pos-history-day-link {padding:0 8px;min-width:0;font-size:12px}
+  .pos-history-date-form {justify-content:stretch}
+  .pos-history-date-form .field {flex:1;min-width:0}
+  .pos-history-date-form input {width:100%;min-width:0}
 }
 @media screen and (max-width:700px) {
   body.keyboard-open {padding-bottom:0}
