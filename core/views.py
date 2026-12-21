@@ -66,7 +66,7 @@ def home(request):
         low_stock_base = ProductVariant.objects.filter(
             store_id__in=store_ids,
             is_active=True,
-            on_hand_qty__lte=low_stock_threshold,
+            on_hand_qty__gt=0, on_hand_qty__lte=low_stock_threshold,
         )
         low_stock_count = low_stock_base.count()
         low_stock_items = list(

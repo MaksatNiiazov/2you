@@ -439,13 +439,13 @@
                 const badgeClass = available <= 0 ? 'danger' : available <= 3 ? 'warning' : 'success';
                 const stockLabel = available <= 0 ? 'Нет в наличии' : `Доступно: ${available}`;
                 return `
-                    <button type="button" class="lookup-option" role="option" aria-selected="false" data-barcode="${escapeHtml(item.barcode)}">
+                    <button type="button" class="lookup-option" ${available <= 0 ? 'disabled' : ''} role="option" aria-selected="false" data-barcode="${escapeHtml(item.barcode)}">
                         <span class="lookup-option-main">
                             <strong>${escapeHtml(item.product)}</strong>
                             <span class="help-text">${[item.color, item.print ? `Принт: ${item.print}` : "", item.size].filter(Boolean).map(escapeHtml).join(" · ")} · ${formatMoney(item.price)} ${escapeHtml(currencyCode)}</span>
                         </span>
                         <span class="badge ${badgeClass}">${escapeHtml(stockLabel)}</span>
-                        <span class="lookup-option-action">Добавить в корзину</span>
+                        ${available > 0 ? '<span class="lookup-option-action">Добавить в корзину</span>' : ''}
                     </button>
                 `;
             }).join('');
@@ -464,7 +464,7 @@
 
             if (isLikelyBarcode(query)) {
                 const exact = results.find((row) => row.barcode === query || row.barcode_display === query);
-                if (exact && results.length === 1) {
+                if (exact && exact.available > 0 && results.length === 1) {
                     addVariant(exact);
                 }
             }
@@ -520,6 +520,11 @@
                 return;
             }
             const exact = lastResults.find((row) => row.barcode === value || row.barcode_display === value);
+            if (exact && exact.available <= 0) {
+                showError('Нет доступного остатка.');
+                event.preventDefault();
+                return;
+            }
             if (exact) {
                 selectedBarcode = exact.barcode;
                 input.value = exact.barcode;

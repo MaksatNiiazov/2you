@@ -38,9 +38,9 @@
     {% endif %}
     {% if show_stock %}
         <div class="card home-kpi">
-            <div class="stat-label">Вариантов ниже порога</div>
+            <div class="stat-label">Вариантов с низким остатком</div>
             <div class="stat-value">{{ low_stock_count }}</div>
-            <div class="help-text">Остаток на вариант: {{ low_stock_threshold }} шт. и меньше</div>
+            <div class="help-text">Остаток на вариант: от 1 до {{ low_stock_threshold }} шт.</div>
         </div>
     {% endif %}
 </div>
@@ -51,7 +51,7 @@
     <div class="card-header">
         <div>
             <h3>Варианты с низким остатком</h3>
-            <div class="help-text">Показаны варианты с остатком {{ low_stock_threshold }} шт. и меньше.</div>
+            <div class="help-text">Показаны варианты с остатком от 1 до {{ low_stock_threshold }} шт.</div>
         </div>
         {% if nav.warehouse and active_store %}
             <a class="btn btn-secondary" href="{% url 'warehouse:home' active_store.id %}">Открыть склад</a>
@@ -73,7 +73,7 @@
         {% empty %}
             <div class="empty-state">
                 <strong>Остатки под контролем</strong>
-                <div class="help-text">Товаров ниже установленного порога нет.</div>
+                <div class="help-text">Товаров с низким положительным остатком нет.</div>
             </div>
         {% endfor %}
     </div>

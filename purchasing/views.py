@@ -267,7 +267,7 @@ def shipment_lookup(request, store_id, shipment_id):
     )
     results = []
     if query:
-        variants = search_variants(store=store, query=query, limit=None).filter(product__is_active=True)[:20]
+        variants = search_variants(store=store, query=query, limit=None, receiving=True).filter(product__is_active=True)[:20]
         for variant in variants:
             barcode_display = format_barcode_display(variant.barcode) or variant.barcode
             results.append(

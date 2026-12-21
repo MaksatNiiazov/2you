@@ -7,7 +7,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 
 from audit.models import StockMovement
 from catalog.models import Product, ProductVariant
-from catalog.services import format_barcode_display, get_variant_by_barcode, search_variants
+from catalog.services import format_barcode_display, get_variant_by_barcode, prefer_stocked_variants, search_variants
 from core.exceptions import PermissionDenied
 from core.models import Store
 from core.permissions import require_store_permission, user_has_store_permission
@@ -174,7 +174,7 @@ def stock_overview(request, store_id):
             | Q(print_pattern__name__icontains=query)
             | Q(size__name__icontains=query)
         ).distinct()
-    variants = variants.order_by(
+    variants = prefer_stocked_variants(variants).order_by(
         "store__name",
         "product__name",
         "color__name",

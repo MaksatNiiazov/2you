@@ -5,7 +5,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 
 from accounts.services import users_with_permission
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.db.models.deletion import ProtectedError
 
 
@@ -1062,7 +1062,18 @@ def get_variant_by_barcode(barcode):
 
 
 
-def search_variants(*, store, query, limit=20):
+def prefer_stocked_variants(queryset, *, cart=None):
+    """Keep sold-out sizes only for products with no available size in this store."""
+    available = Q(on_hand_qty__gt=0)
+    for barcode, qty in (cart or {}).items():
+        available &= ~Q(barcode=barcode, on_hand_qty__lte=qty)
+    siblings = ProductVariant.objects.filter(
+        available, product_id=OuterRef("product_id"), store_id=OuterRef("store_id"), is_active=True,
+    )
+    return queryset.filter(available | ~Exists(siblings))
+
+
+def search_variants(*, store, query, limit=20, cart=None, include_empty=False, receiving=False):
     """
     Universal product lookup.
     Works for:
@@ -1097,7 +1108,9 @@ def search_variants(*, store, query, limit=20):
     for candidate in candidates:
         exact_barcode_qs = base_qs.filter(barcode__iexact=candidate)
         if exact_barcode_qs.exists():
-            return exact_barcode_qs
+            if include_empty or receiving:
+                return exact_barcode_qs
+            return prefer_stocked_variants(exact_barcode_qs, cart=cart)
 
     search_filter = (
         Q(product__name_search__contains=normalize_product_search_name(value))
@@ -1122,6 +1135,8 @@ def search_variants(*, store, query, limit=20):
             "size__name",
         )
     )
+    if not include_empty:
+        qs = prefer_stocked_variants(qs, cart=cart)
     if limit:
         return qs[:limit]
     return qs
