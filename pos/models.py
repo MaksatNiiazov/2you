@@ -42,7 +42,13 @@ class SaleReceipt(TimeStampedModel):
         REFUNDED = "refunded", "Возврат"
 
     store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="receipts")
-    cash_desk = models.ForeignKey(CashDeskSession, on_delete=models.PROTECT, related_name="receipts")
+    cash_desk = models.ForeignKey(
+        CashDeskSession,
+        on_delete=models.PROTECT,
+        related_name="receipts",
+        null=True,
+        blank=True,
+    )
     cashier = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="receipts")
     total_amount = models.DecimalField(max_digits=12, decimal_places=2)
     discount_type = models.CharField(max_length=20, choices=DiscountType.choices, default=DiscountType.NONE)

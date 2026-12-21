@@ -115,6 +115,9 @@
                             <span class="badge warning">Касса закрыта</span>
                         {% endif %}
                     </div>
+                    {% if not cashdesk_open and can_sell_without_shift %}
+                        <div class="help-text mb-12">Администратор может продавать без смены. В чеке будет указан текущий пользователь.</div>
+                    {% endif %}
                     {% if cashdesk_open %}
                         <div class="help-text mb-12">Открыта: {{ cashdesk_open.opened_at }}</div>
                     {% endif %}
@@ -187,6 +190,8 @@
                 <div class="card-actions">
                     {% if cashdesk_open %}
                         <button class="btn btn-success" type="button" id="open-payment-modal" data-lock-cashdesk="0" {% if not items %}disabled{% endif %}>К оплате</button>
+                    {% elif can_sell_without_shift %}
+                        <button class="btn btn-success" type="button" id="open-payment-modal" data-lock-cashdesk="0" {% if not items %}disabled{% endif %}>К оплате</button>
                     {% elif can_open_cashdesk %}
                         <a class="btn btn-success" href="#cashdesk-controls">Открыть смену</a>
                     {% else %}
@@ -200,7 +205,9 @@
                 <strong>Итого <span class="pos-total-amount"><span id="total-value">{{ subtotal }}</span> {{ store.business.currency_code }}</span></strong>
             </div>
             <p class="help-text {% if cashdesk_open and items %}is-hidden{% endif %}" id="payment-open-hint">
-                {% if not cashdesk_open %}
+                {% if not cashdesk_open and can_sell_without_shift %}
+                    Продажа будет записана на администратора без открытия смены.{% if not items %} Добавьте товар в корзину.{% endif %}
+                {% elif not cashdesk_open %}
                     Откройте кассу, чтобы провести продажу.
                 {% elif not items %}
                     Добавьте товары в корзину, затем переходите к оплате.

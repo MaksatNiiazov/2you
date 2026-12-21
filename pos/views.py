@@ -626,6 +626,7 @@ def pos_home(request, store_id):
     cashdesk_open = store.cash_desks.filter(status="open").select_related("opened_by").first()
     can_open_cashdesk = user_has_store_permission(request.user, store, "pos.cashdesk.open")
     can_close_cashdesk = user_has_store_permission(request.user, store, "pos.cashdesk.close")
+    can_sell_without_shift = user_has_store_permission(request.user, store, "admin.access")
     can_apply_discounts = _can_apply_discounts(request.user, store)
     can_manage_receipts = (
         _can_refund_partial(request.user, store)
@@ -654,6 +655,7 @@ def pos_home(request, store_id):
             "subtotal": subtotal,
             "cashdesk_open": cashdesk_open,
             "can_open_cashdesk": can_open_cashdesk,
+            "can_sell_without_shift": can_sell_without_shift,
             "cashiers": get_cashiers_for_store(store) if can_open_cashdesk and not cashdesk_open else [],
             "pin_authenticated_cashier": _is_pin_authenticated_cashier(request),
             "can_close_cashdesk": can_close_cashdesk,

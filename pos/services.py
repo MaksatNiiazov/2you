@@ -224,7 +224,12 @@ def create_sale(*, store, cashier, payments, items, discount_type=None, discount
         store=store,
         status=CashDeskSession.Status.OPEN,
     ).first()
-    if not cash_desk:
+    admin_without_shift = (
+        not cash_desk
+        and cashier.pk == actor.pk
+        and user_has_store_permission(actor, store, "admin.access")
+    )
+    if not cash_desk and not admin_without_shift:
         raise CashDeskClosedError('Нет открытой кассы для продажи.')
 
     discount_type, discount_value = _normalize_discount(discount_type, discount_value)
