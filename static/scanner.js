@@ -4,7 +4,7 @@
   const get = selector => dialog.querySelector(selector);
   const video = get('video'), status = get('[data-status]'), result = get('[data-result]');
   const start = get('[data-start]'), code = get('input');
-  let target, generation = 0, timer, searchTimer, library;
+  let target, cameraAllowed = true, generation = 0, timer, searchTimer, library;
 
   function loadReader() {
     if (!library) library = new Promise((resolve, reject) => {
@@ -22,7 +22,7 @@
     video.srcObject?.getTracks().forEach(track => track.stop());
     video.srcObject = null;
     video.hidden = true;
-    start.hidden = false;
+    start.hidden = !cameraAllowed;
   }
   function renderProducts(products) {
     result.replaceChildren();
@@ -302,6 +302,7 @@
   }
   function open(field = null) {
     target = field;
+    cameraAllowed = Boolean(field) || window.matchMedia('(max-width:700px)').matches;
     get('h2').textContent = field ? 'Сканировать товар' : 'Проверить цену';
     get('label[for=scan-code]').textContent = field ? 'Название товара или штрихкод' : 'Название товара';
     code.placeholder = field ? 'Введите название или штрихкод' : 'Начните вводить название';
@@ -309,8 +310,11 @@
     start.textContent = 'Включить камеру';
     code.value = '';
     result.replaceChildren();
+    start.hidden = !cameraAllowed;
+    status.textContent = cameraAllowed
+      ? '' : 'Введите название товара, чтобы увидеть его варианты и цены.';
     dialog.showModal();
-    scan();
+    if (cameraAllowed) scan();
   }
   code.addEventListener('input', () => {
     if (target) return;
