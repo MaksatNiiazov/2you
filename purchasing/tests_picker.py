@@ -4,7 +4,7 @@ from django.urls import reverse
 from audit.models import StockMovement
 from catalog.services import create_size, create_variant, format_barcode_display, update_product
 from core.exceptions import ConflictError
-from purchasing.services import add_new_shipment_variant, create_shipment
+from purchasing.services import add_new_shipment_variant, confirm_shipment, create_shipment, upsert_shipment_line
 from warehouse.tests_services import StockFixture
 
 
@@ -23,6 +23,15 @@ class ReceivingProductTests(StockFixture, TestCase):
 
     def size_for(self, name):
         return create_size(business=self.business, name=name, actor=self.actor)
+
+    def test_confirmed_shipment_keeps_label_selection_without_editor(self):
+        upsert_shipment_line(shipment=self.shipment, variant=self.variant, qty=1, actor=self.actor)
+        confirm_shipment(shipment=self.shipment, actor=self.actor)
+        page = self.client.get(self.url("detail"))
+        self.assertNotContains(page, 'id="shipment-add-form"')
+        self.assertContains(page, 'id="shipment-select-all"')
+        self.assertContains(page, 'name="selected"')
+        self.assertContains(page, "shipment-picker.js")
 
     def test_choices_are_products_and_include_every_size_in_this_store(self):
         for number in range(21):

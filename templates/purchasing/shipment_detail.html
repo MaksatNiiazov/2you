@@ -4,7 +4,9 @@
 {% if can_edit_lines %}
     {% include "catalog/_editor_assets.html" %}
     <link rel="stylesheet" href="{% static 'shipment-picker.css' %}?v=3" />
-    <script src="{% static 'shipment-picker.js' %}?v=3" defer></script>
+{% endif %}
+{% if can_edit_lines or can_print_labels %}
+    <script src="{% static 'shipment-picker.js' %}?v=4" defer></script>
 {% endif %}
 {% endblock %}
 {% block title %}Поступление{% endblock %}

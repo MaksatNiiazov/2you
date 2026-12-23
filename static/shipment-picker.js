@@ -1,6 +1,29 @@
 (() => {
     'use strict';
     const byId = id => document.getElementById(id);
+    // Printing remains available after a shipment is confirmed.
+    function syncSelection() {
+        const all = byId('shipment-select-all');
+        if (!all) return;
+        const rows = all.form.querySelectorAll('input[name="selected"]:enabled');
+        const count = [...rows].filter(box => box.checked).length;
+        all.disabled = !rows.length;
+        all.checked = count > 0 && count === rows.length;
+        all.indeterminate = count > 0 && count < rows.length;
+    }
+    document.addEventListener('change', event => {
+        const box = event.target;
+        if (box.form?.id !== 'shipment-lines-form') return;
+        if (box.id === 'shipment-select-all') {
+            box.form.querySelectorAll('input[name="selected"]:enabled').forEach(row => {
+                row.checked = box.checked;
+            });
+        } else if (box.name !== 'selected') return;
+        syncSelection();
+    });
+    syncSelection();
+    window.addEventListener('pageshow', syncSelection);
+
     const form = byId('shipment-add-form');
     if (!form) return;
     const input = byId('shipment-barcode-input');
@@ -125,6 +148,7 @@
             if (replacement?.defaultValue === field.defaultValue) replacement.value = field.value;
         }
         current.replaceWith(next);
+        syncSelection();
         document.querySelector('.purchase-control-card').replaceWith(summary);
     }
 
@@ -179,13 +203,6 @@
             if (scanner) input.focus();
         }
     }
-
-    document.addEventListener('change', event => {
-        if (event.target.id !== 'shipment-select-all') return;
-        document.querySelectorAll('#shipment-lines-form [name=selected]').forEach(box => {
-            if (!box.disabled) box.checked = event.target.checked;
-        });
-    });
 
     function displayMatches(data) {
         results.replaceChildren();
