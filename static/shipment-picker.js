@@ -8,11 +8,7 @@
     const error = byId('shipment-lookup-error');
     const selected = byId('shipment-selected');
     const variants = byId('shipment-variants');
-    const productId = byId('shipment-product-id');
-    const barcode = byId('shipment-chosen-barcode');
-    const fields = byId('shipment-quantity');
-    const qty = byId('shipment-qty-input');
-    const price = byId('shipment-price-input');
+    let scannedRow = null;
     const canViewPrices = form.dataset.canViewPurchase === '1';
     const plural = new Intl.PluralRules('ru');
     const variantNames = {one: 'вариант', few: 'варианта', many: 'вариантов'};
@@ -50,58 +46,146 @@
     }
 
     function resetChoice() {
-        product = chosen = null;
-        productId.value = barcode.value = '';
-        selected.hidden = fields.hidden = true;
+        product = chosen = scannedRow = null;
+        selected.hidden = true;
         variants.replaceChildren();
-        qty.value = '1';
-        if (price) price.value = '';
         report();
     }
 
-    function selectVariant(item, button, moveFocus) {
-        chosen = item;
-        barcode.value = item.barcode;
-        for (const option of variants.children) option.setAttribute('aria-pressed', String(option === button));
-        const existing = item.incoming_qty > 0;
-        qty.value = existing ? item.incoming_qty : 1;
-        if (price) price.value = item.purchase_price;
-        byId('shipment-add-button').textContent = existing ? 'Обновить позицию' : 'Добавить в поставку';
-        byId('shipment-selection-hint').textContent = describe(item) +
-            (existing ? ' · Укажите новое общее количество для этой позиции.' : '');
-        report();
-        fields.hidden = false;
-        if (moveFocus) {
-            qty.focus();
-            qty.select();
+    function setRowState(row, item) {
+        const added = item.incoming_qty > 0;
+        const action = row.querySelector('button');
+        row.querySelector('.receipt-added').textContent = added ? 'В поставке ' + item.incoming_qty : '';
+        action.textContent = added ? 'Обновить' : 'Добавить';
+        action.classList.toggle('btn-secondary', added);
+        action.setAttribute('aria-label', action.textContent + ' · ' + describe(item));
+        action.title = added ? 'Сохранить новое общее количество и цену' : 'Добавить в поставку';
+        row.elements.qty.setAttribute('aria-label', (added ? 'Всего в поставке' : 'Количество') + ' · ' + describe(item));
+    }
+
+    function createRow(item) {
+        const row = byId('shipment-variant-row').content.firstElementChild.cloneNode(true);
+        const controls = row.elements;
+        const label = describe(item);
+        row.setAttribute('aria-label', label);
+        row.querySelector('strong').textContent = label;
+        const meta = ['ШК ' + item.barcode_display];
+        if (controls.purchase_price) {
+            controls.purchase_price.value = item.purchase_price;
+            controls.purchase_price.setAttribute('aria-label', 'Цена закупки · ' + label);
+        } else if (canViewPrices && item.purchase_price) {
+            meta.push('Закупка ' + item.purchase_price);
         }
+        row.querySelector('small').textContent = meta.join(' · ');
+        row.querySelector('.receipt-stock span').textContent = 'На складе ' + item.stock;
+        controls.barcode.value = item.barcode;
+        controls.product_id.value = product.id;
+        controls.q.value = input.value;
+        controls.qty.value = item.incoming_qty || 1;
+        setRowState(row, item);
+        row.addEventListener('focusin', () => { chosen = item; });
+        row.addEventListener('input', () => row.classList.remove('is-saved'));
+        row.addEventListener('submit', event => {
+            event.preventDefault();
+            saveLine(row, item);
+        });
+        return row;
     }
 
     function openProduct(item, scannedCode = '') {
         resetChoice();
         product = item;
-        productId.value = scannedCode ? '' : product.id;
         results.hidden = true;
         selected.hidden = false;
-        byId('selected-product').textContent = product.name;
-        for (const variant of product.variants) {
-            const meta = ['ШК ' + variant.barcode_display];
-            if (canViewPrices && variant.purchase_price) meta.push('Закупка ' + variant.purchase_price);
-            const button = choice(describe(variant), meta.join(' · '), 'На складе ' + variant.stock);
-            button.setAttribute('aria-pressed', 'false');
-            if (variant.incoming_qty) {
-                button.lastChild.append(text('small', 'В поставке ' + variant.incoming_qty, 'receipt-added'));
+        byId('selected-product').textContent = item.name;
+        for (const variant of item.variants) {
+            const row = createRow(variant);
+            variants.append(row);
+            if (variant.barcode === scannedCode) {
+                scannedRow = {row, item:variant};
+                chosen = variant;
+                row.classList.add('is-scanned');
             }
-            button.addEventListener('click', () => {
-                productId.value = product.id;
-                selectVariant(variant, button, true);
-            });
-            variants.append(button);
-            if (variant.barcode === scannedCode) selectVariant(variant, button, false);
         }
-        if (!product.variants.length) variants.append(text('p', 'В этом магазине пока нет вариантов.', 'help-text'));
-        variants.scrollTop = 0;
+        if (!item.variants.length) variants.append(text('p', 'В этом магазине пока нет вариантов.', 'help-text'));
+        variants.scrollTop = scannedRow ? scannedRow.row.offsetTop : 0;
     }
+
+    // Keep label selections and other unsaved line edits while refreshing totals.
+    function updateDocument(page) {
+        const current = document.querySelector('.purchase-lines-card');
+        const next = page.querySelector('.purchase-lines-card');
+        const summary = page.querySelector('.purchase-control-card');
+        if (!next || !summary) throw new Error('Missing receipt');
+        const selectedCodes = new Set([...current.querySelectorAll('[name=selected]:checked')].map(box => box.value));
+        for (const box of next.querySelectorAll('[name=selected]')) box.checked = selectedCodes.has(box.value);
+        for (const field of current.querySelectorAll('input.table-input')) {
+            if (field.value === field.defaultValue) continue;
+            const replacement = next.querySelector('input[form="' + field.getAttribute('form') + '"][name="' + field.name + '"]');
+            if (replacement?.defaultValue === field.defaultValue) replacement.value = field.value;
+        }
+        current.replaceWith(next);
+        document.querySelector('.purchase-control-card').replaceWith(summary);
+    }
+
+    async function saveLine(row, item, scanner = false) {
+        if (submitting || !row.reportValidity()) return;
+        submitting = true;
+        const body = new FormData(row);
+        const warning = row.querySelector('.receipt-line-error');
+        const action = row.querySelector('button');
+        warning.hidden = true;
+        action.textContent = 'Сохраняю…';
+        row.setAttribute('aria-busy', 'true');
+        const locked = [...variants.querySelectorAll('button'), ...row.querySelectorAll('input[type=number]'),
+            ...form.querySelectorAll('.receipt-product-heading button:enabled, .camera-launch:enabled'), input,
+            ...document.querySelectorAll('.purchase-confirm-button:enabled, .shipment-row-actions button:enabled')];
+        locked.forEach(control => { control.disabled = true; });
+        try {
+            const response = await fetch(row.action, {
+                method: 'POST', body, headers: {'X-Shipment-Refresh': 'lines'},
+            });
+            if (!response.ok) throw new Error('Save failed');
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const problem = page.querySelector('.message.error');
+            if (problem) {
+                warning.textContent = problem.textContent.trim();
+                warning.hidden = false;
+                return;
+            }
+            const updated = JSON.parse(page.getElementById('shipment-initial-product').textContent);
+            const saved = updated.variants.find(value => value.id === item.id);
+            if (!saved?.incoming_qty) throw new Error('Line not found');
+            updateDocument(page);
+            Object.assign(item, saved);
+            row.elements.qty.value = saved.incoming_qty;
+            if (row.elements.purchase_price) row.elements.purchase_price.value = saved.purchase_price;
+            if (scanner) {
+                history.replaceState(null, '', location.pathname);
+                input.value = '';
+                changeQuery();
+            } else {
+                history.replaceState(null, '', response.url);
+                row.classList.add('is-saved');
+            }
+        } catch (err) {
+            warning.textContent = 'Не удалось проверить сохранение. Обновите страницу и проверьте список поставки.';
+            warning.hidden = false;
+        } finally {
+            submitting = false;
+            locked.forEach(control => { control.disabled = false; });
+            row.removeAttribute('aria-busy');
+            setRowState(row, item);
+            if (scanner) input.focus();
+        }
+    }
+
+    document.addEventListener('change', event => {
+        if (event.target.id !== 'shipment-select-all') return;
+        document.querySelectorAll('#shipment-lines-form [name=selected]').forEach(box => {
+            if (!box.disabled) box.checked = event.target.checked;
+        });
+    });
 
     function displayMatches(data) {
         results.replaceChildren();
@@ -167,7 +251,7 @@
 
     input.addEventListener('input', changeQuery);
     byId('clear-selected-item').addEventListener('click', () => {
-        if (!productId.value) input.value = '';
+        if (scannedRow) input.value = '';
         changeQuery();
         input.focus();
         input.select();
@@ -183,8 +267,8 @@
                 else results.querySelector('button')?.focus();
             }
         }
-        if (chosen) form.requestSubmit();
-        else if (product) (variants.querySelector('button') || byId('open-create-variant-modal'))?.focus();
+        if (scannedRow) saveLine(scannedRow.row, scannedRow.item, true);
+        else if (product) (variants.querySelector('input[name=qty]') || byId('open-create-variant-modal'))?.focus();
     }
 
     input.addEventListener('keydown', event => {
@@ -194,19 +278,9 @@
             submitSearch();
         } else if (event.key === 'ArrowDown') {
             event.preventDefault();
-            (product ? variants : results).querySelector('button')?.focus();
+            (product ? variants.querySelector('input[name=qty]') : results.querySelector('button'))?.focus();
         }
     });
-    form.addEventListener('submit', event => {
-        if (!chosen || submitting) {
-            event.preventDefault();
-            if (!submitting) submitSearch();
-            return;
-        }
-        submitting = true;
-    });
-    window.addEventListener('pageshow', () => { submitting = false; });
-
     const variantModal = byId('shipment-create-variant-modal');
     const productModal = byId('shipment-create-product-modal');
     const newVariant = byId('open-create-variant-modal');
@@ -245,7 +319,7 @@
         byId('create-variant-form').reset();
         byId('create-variant-product').value = product.id;
         byId('create-variant-name').textContent = product.name;
-        byId('create-variant-query').value = productId.value ? input.value : product.name;
+        byId('create-variant-query').value = scannedRow ? product.name : input.value;
         const commonPrice = field => {
             if (chosen) return chosen[field];
             const prices = new Set(product.variants.map(item => item[field]));

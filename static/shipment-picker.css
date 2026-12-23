@@ -23,9 +23,7 @@
 .receipt-choices > button > span:first-child {flex: 1; min-width: 0; overflow-wrap: anywhere}
 .receipt-choices strong, .receipt-product-heading strong {display: block; font-size: 14px; overflow-wrap: anywhere}
 .receipt-choices small {display: block; color: var(--text-muted); font-size: 12px; margin-top: 3px}
-.receipt-choices > button:hover, .receipt-choices > button:focus-visible,
-.receipt-choices > button[aria-pressed=true] {background: var(--accent-soft)}
-.receipt-choices > button[aria-pressed=true] {box-shadow: inset 4px 0 var(--primary)}
+.receipt-choices > button:hover, .receipt-choices > button:focus-visible {background: var(--accent-soft)}
 .receipt-choices > button:focus-visible {outline-offset: -3px}
 .receipt-choices > p {padding: 12px; margin: 0}
 .receipt-stock {text-align: right; font-size: 12px; font-weight: 600}
@@ -34,7 +32,6 @@
 .receipt-product-heading {display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px}
 .receipt-product-heading > div {min-width: 0}
 .receipt-product-heading .purchase-clear-button {min-height: 28px; font-size: 12px}
-#shipment-quantity .purchase-form-hint {margin-top: 8px}
 #create-variant-name {overflow-wrap: anywhere; color: var(--primary)}
 #create-variant-form .grid.four {grid-template-columns: repeat(2,minmax(0,1fr))}
 #create-variant-form .grid.four > :first-child {grid-column: 1 / -1}
@@ -45,4 +42,41 @@
     .receipt-product-heading .btn {width: auto; min-height: 42px}
     #create-variant-form .grid.four {grid-template-columns: minmax(0,1fr)}
     #create-variant-form .btn {white-space: normal}
+}
+
+#shipment-add-form #shipment-variants {
+    position:relative;
+    container-type:inline-size;
+    max-height:min(530px,65svh);
+    overscroll-behavior:contain;
+}
+.receipt-line {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;
+    min-width:0;padding:12px;
+}
+.receipt-line + .receipt-line {border-top:1px solid var(--border)}
+.receipt-line:is(:focus-within,.is-scanned) {background:var(--accent-soft)}
+.receipt-line:is(.is-saved,.is-scanned) {box-shadow:inset 3px 0 var(--primary)}
+.receipt-line-info {display:flex;gap:8px;justify-content:space-between;align-items:center}
+.receipt-line-info > div {min-width:0;overflow-wrap:anywhere}
+.receipt-line-info .receipt-stock {flex:none}
+.receipt-line-controls {display:flex;gap:8px;align-items:flex-end}
+.receipt-line-controls label {display:grid;gap:4px;color:var(--text-muted);font-weight:600;font-size:12px;min-width:0;width:106px}
+.receipt-line-controls label:first-child {width:68px}
+.receipt-line-controls input[type=number] {min-height:44px;padding:8px;font-size:14px;font-weight:500;font-variant-numeric:tabular-nums}
+.receipt-line-controls .btn {height:44px;min-width:100px;padding:0 10px}
+.receipt-line-error {grid-column:1/-1;font-size:13px}
+@container (max-width:555px) {
+    .receipt-line {grid-template-columns:minmax(0,1fr);gap:8px}
+    .receipt-line-controls label {width:auto;flex:1.6}
+    .receipt-line-controls label:first-child {width:auto;flex:1}
+    .receipt-line-controls .btn {flex:1;min-width:90px}
+}
+@container (max-width:290px) {
+    .receipt-line-controls {flex-wrap:wrap}
+    .receipt-line-controls .btn {flex-basis:100%}
+}
+@media (max-width:700px) {
+    #shipment-add-form input[type=search] {font-size:16px!important}
+    #shipment-add-form .receipt-line-controls input[type=number] {font-size:16px}
 }

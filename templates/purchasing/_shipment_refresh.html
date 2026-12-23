@@ -1,0 +1,4 @@
+{% for message in messages %}<div class="message {{ message.tags }}">{{ message }}</div>{% endfor %}
+{% if selected_product %}{{ selected_product|json_script:"shipment-initial-product" }}{% endif %}
+{% include "purchasing/_shipment_lines.html" %}
+{% include "purchasing/_shipment_summary.html" %}

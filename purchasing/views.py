@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
+from django.views.decorators.vary import vary_on_headers
 
 from accounts.services import can_assign_product_owner, require_permission, user_has_permission
 from catalog.forms import ProductCreateForm, build_color_image_formset, build_variant_formset
@@ -141,6 +142,7 @@ def shipment_create(request, store_id):
 
 
 @login_required
+@vary_on_headers("X-Shipment-Refresh")
 def shipment_detail(request, store_id, shipment_id):
     store = _resolve_store(request, store_id)
     if not any(
@@ -208,10 +210,11 @@ def shipment_detail(request, store_id, shipment_id):
         )
         selected_product = next(iter(choices["results"]), None)
 
+    refresh_lines = request.headers.get("X-Shipment-Refresh") == "lines"
     colors_for_variant = Color.objects.none()
     prints_for_variant = PrintPattern.objects.none()
     sizes_for_variant = Size.objects.none()
-    if can_create_product:
+    if can_create_product and not refresh_lines:
         product_form = ProductCreateForm(
             stores=Store.objects.filter(pk=store.id),
             store=store,
@@ -227,14 +230,14 @@ def shipment_detail(request, store_id, shipment_id):
             prefix="colors",
             business=store.business,
         )
-    if can_add_variant:
+    if can_add_variant and not refresh_lines:
         colors_for_variant = Color.objects.filter(business=store.business, is_component=True).order_by("name")
         prints_for_variant = PrintPattern.objects.filter(business=store.business).order_by("name")
         sizes_for_variant = Size.objects.filter(business=store.business).order_by("sort_order", "name")
 
     return render(
         request,
-        "purchasing/shipment_detail.html",
+        "purchasing/_shipment_refresh.html" if refresh_lines else "purchasing/shipment_detail.html",
         {
             "store": store,
             "shipment": shipment,
@@ -563,7 +566,7 @@ def add_line(request, store_id, shipment_id):
     try:
         qty = int(request.POST.get("qty", "1"))
     except ValueError:
-        qty = 1
+        qty = 0
     if qty <= 0:
         messages.error(request, "Количество должно быть больше нуля")
         return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)

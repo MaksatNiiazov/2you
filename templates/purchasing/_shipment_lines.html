@@ -1,0 +1,71 @@
+{% load l10n %}
+<section class="card purchase-lines-card" aria-labelledby="purchase-lines-title">
+    <div class="card-header">
+        <div class="purchase-lines-title"><span class="purchase-step-number purchase-step-number-muted">2</span><div><div class="purchase-eyebrow">Проверьте список</div><h3 id="purchase-lines-title">Товары в поступлении <span class="purchase-lines-count">{{ line_count }}</span></h3></div></div>
+        {% if can_print_labels %}<div class="card-actions"><button class="btn" type="submit" form="shipment-lines-form">Печатать ценники</button></div>{% endif %}
+    </div>
+
+    <form method="post" action="{% url 'catalog:price_tags_bulk' store.id %}" class="form" id="shipment-lines-form" target="_blank">
+        {% csrf_token %}
+        <input type="hidden" name="return_url" value="{{ request.get_full_path }}" />
+        {% if can_print_labels %}<input type="hidden" name="limit_source" value="incoming" />{% endif %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        {% if can_print_labels %}<th><input type="checkbox" id="shipment-select-all" aria-label="Выбрать все" /></th>{% endif %}
+                        <th>Товар</th><th>Штрихкод</th><th>Кол-во</th>
+                        {% if can_view_purchase_price %}<th>Цена закупки</th><th>Сумма</th>{% endif %}
+                        {% if can_edit_lines %}<th>Действия</th>{% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for line in lines %}
+                    <tr>
+                        {% if can_print_labels %}
+                        <td>
+                            <input type="checkbox" name="selected" aria-label="Выбрать для печати · {{ line.variant.product.name }} · {{ line.variant.size.name }}" value="{{ line.variant.barcode }}" />
+                            <input type="hidden" name="qty_{{ line.variant.barcode }}" value="{{ line.qty }}" />
+                        </td>
+                        {% endif %}
+                        <td><strong>{{ line.variant.product.name }}</strong><div class="help-text">{{ line.variant.color_label }}{% if line.variant.print_label %} · Принт: {{ line.variant.print_label }}{% endif %} / {{ line.variant.size.name }}</div></td>
+                        <td>{{ line.variant.barcode }}</td>
+                        <td>
+                            {% if can_edit_lines %}
+                            <input type="number" class="table-input" form="line-edit-{{ line.id }}" name="qty" aria-label="Количество · {{ line.variant.product.name }} · {{ line.variant.size.name }}" value="{{ line.qty }}" min="1" step="1" />
+                            {% else %}{{ line.qty }}{% endif %}
+                        </td>
+                        {% if can_view_purchase_price %}
+                        <td>
+                            {% if can_edit_lines and can_edit_purchase_price %}
+                            <input type="number" class="table-input" form="line-edit-{{ line.id }}" name="purchase_price" aria-label="Цена закупки · {{ line.variant.product.name }} · {{ line.variant.size.name }}" value="{% if line.purchase_price is not None %}{{ line.purchase_price|unlocalize }}{% endif %}" min="0" step="0.01" placeholder="-" />
+                            {% else %}{% if line.purchase_price is not None %}{{ line.purchase_price }}{% else %}-{% endif %}{% endif %}
+                        </td>
+                        <td>{% if line.line_total is not None %}{{ line.line_total|floatformat:2 }}{% else %}-{% endif %}</td>
+                        {% endif %}
+                        {% if can_edit_lines %}
+                        <td>
+                            <div class="shipment-row-actions">
+                                <button class="btn btn-secondary btn-xs" type="submit" form="line-edit-{{ line.id }}">Сохранить</button>
+                                <button class="btn btn-danger btn-xs" type="submit" form="line-delete-{{ line.id }}" onclick="return confirm('Удалить позицию из поступления?');">Удалить</button>
+                            </div>
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="99"><div class="purchase-empty-state"><span class="purchase-empty-icon" aria-hidden="true">＋</span><strong>Пока нет товаров</strong><span>Отсканируйте штрихкод или найдите товар выше.</span></div></td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </form>
+
+    {% if can_edit_lines %}
+        {% for line in lines %}
+        <form method="post" action="{% url 'purchasing:update_line' store.id shipment.id line.id %}" id="line-edit-{{ line.id }}" class="is-hidden">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}" /></form>
+        <form method="post" action="{% url 'purchasing:delete_line' store.id shipment.id line.id %}" id="line-delete-{{ line.id }}" class="is-hidden">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}" /></form>
+        {% endfor %}
+    {% endif %}
+
+    {% if page_obj %}{% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}{% endif %}
+</section>

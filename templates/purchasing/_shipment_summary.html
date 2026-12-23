@@ -1,0 +1,22 @@
+<section class="card purchase-control-card" aria-labelledby="purchase-summary-title">
+    <div class="purchase-summary-heading">
+        <div class="purchase-step-number purchase-step-number-muted">3</div>
+        <div><div class="purchase-eyebrow">Завершите поступление</div><h3 id="purchase-summary-title">Итоги и зачисление</h3></div>
+    </div>
+    <div class="purchase-kpis">
+        <div class="purchase-kpi"><span>Позиций</span><strong>{{ line_count }}</strong></div>
+        <div class="purchase-kpi"><span>Единиц товара</span><strong>{{ total_qty }}</strong></div>
+    </div>
+    {% if can_view_purchase_price %}<div class="purchase-total"><span>Сумма закупки</span><strong>{{ total_cost|floatformat:2 }}</strong></div>{% endif %}
+    <div class="purchase-confirm-block">
+        {% if can_confirm %}
+        <form method="post" action="{% url 'purchasing:confirm' store.id shipment.id %}" class="form">
+            {% csrf_token %}
+            <button class="btn btn-success purchase-confirm-button" type="submit" {% if not line_count %}disabled{% endif %}>Подтвердить поступление</button>
+            {% if line_count %}<p class="purchase-confirm-hint">Остатки поступят на склад после подтверждения.</p>{% else %}<p class="purchase-confirm-hint">Сначала добавьте хотя бы один товар.</p>{% endif %}
+        </form>
+        {% else %}
+        <div class="purchase-confirm-hint">Подтверждение недоступно.</div>
+        {% endif %}
+    </div>
+</section>

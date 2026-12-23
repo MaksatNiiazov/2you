@@ -1,10 +1,10 @@
 ﻿{% extends "base.html" %}
-{% load static l10n %}
+{% load static %}
 {% block extra_head %}
 {% if can_edit_lines %}
     {% include "catalog/_editor_assets.html" %}
-    <link rel="stylesheet" href="{% static 'shipment-picker.css' %}?v=2" />
-    <script src="{% static 'shipment-picker.js' %}?v=2" defer></script>
+    <link rel="stylesheet" href="{% static 'shipment-picker.css' %}?v=3" />
+    <script src="{% static 'shipment-picker.js' %}?v=3" defer></script>
 {% endif %}
 {% endblock %}
 {% block title %}Поступление{% endblock %}
@@ -30,11 +30,7 @@
         </div>
 
         {% if can_edit_lines %}
-        <form method="post" action="{% url 'purchasing:add_line' store.id shipment.id %}" class="form" id="shipment-add-form" data-can-view-purchase="{% if can_view_purchase_price %}1{% else %}0{% endif %}">
-            {% csrf_token %}
-            <input type="hidden" name="next" value="{{ request.path }}" />
-            <input type="hidden" name="barcode" id="shipment-chosen-barcode" />
-            <input type="hidden" name="product_id" id="shipment-product-id" />
+        <div class="form" id="shipment-add-form" data-can-view-purchase="{% if can_view_purchase_price %}1{% else %}0{% endif %}">
             <div class="field purchase-search-field">
                 <label for="shipment-barcode-input">Товар</label>
                 <div class="purchase-search-control">
@@ -55,117 +51,42 @@
                 </div>
                 <div id="shipment-variants" class="receipt-choices" role="group" aria-label="Варианты товара"></div>
             </section>
-            <div id="shipment-quantity" hidden>
-                <div class="purchase-input-row">
-                    <div class="field purchase-qty-field"><label for="shipment-qty-input">Количество</label><input type="number" name="qty" id="shipment-qty-input" value="1" min="1" step="1" required inputmode="numeric" /></div>
-                    {% if can_edit_purchase_price %}<div class="field purchase-price-field"><label for="shipment-price-input">Цена закупки</label><input type="number" min="0" step="0.01" name="purchase_price" id="shipment-price-input" placeholder="Из карточки товара" inputmode="decimal" /></div>{% endif %}
-                    <button class="btn purchase-add-button" type="submit" id="shipment-add-button">Добавить в поставку</button>
-                </div>
-                <div class="purchase-form-hint" id="shipment-selection-hint" aria-live="polite"></div>
-            </div>
+            <template id="shipment-variant-row">
+                <form method="post" action="{% url 'purchasing:add_line' store.id shipment.id %}" class="receipt-line">
+                    {% csrf_token %}
+                    <input type="hidden" name="barcode" />
+                    <input type="hidden" name="product_id" />
+                    <input type="hidden" name="q" />
+                    <div class="receipt-line-info">
+                        <div><strong></strong><small></small></div>
+                        <div class="receipt-stock">
+                            <span></span>
+                            <small class="receipt-added" role="status"></small>
+                        </div>
+                    </div>
+                    <div class="receipt-line-controls">
+                        <label>Кол-во<input type="number" min="1" step="1" name="qty" required inputmode="numeric" /></label>
+                        {% if can_edit_purchase_price %}
+                        <label>Закупка<input type="number" min="0" step="0.01" name="purchase_price" inputmode="decimal" placeholder="Цена" /></label>
+                        {% endif %}
+                        <button type="submit" class="btn"></button>
+                    </div>
+                    <div class="receipt-line-error text-danger" role="alert" hidden></div>
+                </form>
+            </template>
             {% if selected_product %}{{ selected_product|json_script:"shipment-initial-product" }}{% endif %}
-        </form>
+        </div>
         {% else %}
         <div class="purchase-locked-note"><span class="purchase-lock-icon" aria-hidden="true">✓</span><span><strong>Редактирование недоступно</strong><small>{% if shipment.status == "confirmed" %}Поступление уже подтверждено.{% else %}Нет права на изменение позиций.{% endif %}</small></span></div>
         {% endif %}
     </section>
 
     <div class="purchase-side">
-        <section class="card purchase-control-card" aria-labelledby="purchase-summary-title">
-            <div class="purchase-summary-heading">
-                <div class="purchase-step-number purchase-step-number-muted">3</div>
-                <div><div class="purchase-eyebrow">Завершите поступление</div><h3 id="purchase-summary-title">Итоги и зачисление</h3></div>
-            </div>
-            <div class="purchase-kpis">
-                <div class="purchase-kpi"><span>Позиций</span><strong>{{ line_count }}</strong></div>
-                <div class="purchase-kpi"><span>Единиц товара</span><strong>{{ total_qty }}</strong></div>
-            </div>
-            {% if can_view_purchase_price %}<div class="purchase-total"><span>Сумма закупки</span><strong>{{ total_cost|floatformat:2 }}</strong></div>{% endif %}
-            <div class="purchase-confirm-block">
-                {% if can_confirm %}
-                <form method="post" action="{% url 'purchasing:confirm' store.id shipment.id %}" class="form">
-                    {% csrf_token %}
-                    <button class="btn btn-success purchase-confirm-button" type="submit" {% if not line_count %}disabled{% endif %}>Подтвердить поступление</button>
-                    {% if line_count %}<p class="purchase-confirm-hint">Остатки поступят на склад после подтверждения.</p>{% else %}<p class="purchase-confirm-hint">Сначала добавьте хотя бы один товар.</p>{% endif %}
-                </form>
-                {% else %}
-                <div class="purchase-confirm-hint">Подтверждение недоступно.</div>
-                {% endif %}
-            </div>
-        </section>
+        {% include "purchasing/_shipment_summary.html" %}
     </div>
 </div>
 
-<section class="card purchase-lines-card" aria-labelledby="purchase-lines-title">
-    <div class="card-header">
-        <div class="purchase-lines-title"><span class="purchase-step-number purchase-step-number-muted">2</span><div><div class="purchase-eyebrow">Проверьте список</div><h3 id="purchase-lines-title">Товары в поступлении <span class="purchase-lines-count">{{ line_count }}</span></h3></div></div>
-        {% if can_print_labels %}<div class="card-actions"><button class="btn" type="submit" form="shipment-lines-form">Печатать ценники</button></div>{% endif %}
-    </div>
-
-    <form method="post" action="{% url 'catalog:price_tags_bulk' store.id %}" class="form" id="shipment-lines-form" target="_blank">
-        {% csrf_token %}
-        <input type="hidden" name="return_url" value="{{ request.get_full_path }}" />
-        {% if can_print_labels %}<input type="hidden" name="limit_source" value="incoming" />{% endif %}
-        <div class="table-wrap">
-            <table class="table">
-                <thead>
-                    <tr>
-                        {% if can_print_labels %}<th><input type="checkbox" id="shipment-select-all" aria-label="Выбрать все" /></th>{% endif %}
-                        <th>Товар</th><th>Штрихкод</th><th>Кол-во</th>
-                        {% if can_view_purchase_price %}<th>Цена закупки</th><th>Сумма</th>{% endif %}
-                        {% if can_edit_lines %}<th>Действия</th>{% endif %}
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for line in lines %}
-                    <tr>
-                        {% if can_print_labels %}
-                        <td>
-                            <input type="checkbox" name="selected" aria-label="Выбрать для печати · {{ line.variant.product.name }} · {{ line.variant.size.name }}" value="{{ line.variant.barcode }}" />
-                            <input type="hidden" name="qty_{{ line.variant.barcode }}" value="{{ line.qty }}" />
-                        </td>
-                        {% endif %}
-                        <td><strong>{{ line.variant.product.name }}</strong><div class="help-text">{{ line.variant.color_label }}{% if line.variant.print_label %} · Принт: {{ line.variant.print_label }}{% endif %} / {{ line.variant.size.name }}</div></td>
-                        <td>{{ line.variant.barcode }}</td>
-                        <td>
-                            {% if can_edit_lines %}
-                            <input type="number" class="table-input" form="line-edit-{{ line.id }}" name="qty" aria-label="Количество · {{ line.variant.product.name }} · {{ line.variant.size.name }}" value="{{ line.qty }}" min="1" step="1" />
-                            {% else %}{{ line.qty }}{% endif %}
-                        </td>
-                        {% if can_view_purchase_price %}
-                        <td>
-                            {% if can_edit_lines and can_edit_purchase_price %}
-                            <input type="number" class="table-input" form="line-edit-{{ line.id }}" name="purchase_price" aria-label="Цена закупки · {{ line.variant.product.name }} · {{ line.variant.size.name }}" value="{% if line.purchase_price is not None %}{{ line.purchase_price|unlocalize }}{% endif %}" min="0" step="0.01" placeholder="-" />
-                            {% else %}{% if line.purchase_price is not None %}{{ line.purchase_price }}{% else %}-{% endif %}{% endif %}
-                        </td>
-                        <td>{% if line.line_total is not None %}{{ line.line_total|floatformat:2 }}{% else %}-{% endif %}</td>
-                        {% endif %}
-                        {% if can_edit_lines %}
-                        <td>
-                            <div class="shipment-row-actions">
-                                <button class="btn btn-secondary btn-xs" type="submit" form="line-edit-{{ line.id }}">Сохранить</button>
-                                <button class="btn btn-danger btn-xs" type="submit" form="line-delete-{{ line.id }}" onclick="return confirm('Удалить позицию из поступления?');">Удалить</button>
-                            </div>
-                        </td>
-                        {% endif %}
-                    </tr>
-                    {% empty %}
-                    <tr><td colspan="99"><div class="purchase-empty-state"><span class="purchase-empty-icon" aria-hidden="true">＋</span><strong>Пока нет товаров</strong><span>Отсканируйте штрихкод или найдите товар выше.</span></div></td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </form>
-
-    {% if can_edit_lines %}
-        {% for line in lines %}
-        <form method="post" action="{% url 'purchasing:update_line' store.id shipment.id line.id %}" id="line-edit-{{ line.id }}" class="is-hidden">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}" /></form>
-        <form method="post" action="{% url 'purchasing:delete_line' store.id shipment.id line.id %}" id="line-delete-{{ line.id }}" class="is-hidden">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}" /></form>
-        {% endfor %}
-    {% endif %}
-
-    {% if page_obj %}{% include "components/pagination.html" with page_obj=page_obj page_size=page_size page_sizes=page_sizes page_numbers=page_numbers query_params=query_params %}{% endif %}
-</section>
+{% include "purchasing/_shipment_lines.html" %}
 
 {% if can_add_variant %}
 <div class="modal is-hidden" id="shipment-create-variant-modal" role="dialog" aria-modal="true" aria-labelledby="variant-dialog-title" aria-hidden="true">
@@ -258,13 +179,4 @@
 {% endif %}
 
 {% if can_add_variant or can_create_product %}{% include "catalog/_color_dialog.html" %}{% endif %}
-<script>
-(function () {
-    const selectAll = document.getElementById('shipment-select-all');
-    if (!selectAll) return;
-    selectAll.addEventListener('change', () => {
-        document.querySelectorAll('input[name="selected"]').forEach((checkbox) => { checkbox.checked = selectAll.checked; });
-    });
-})();
-</script>
 {% endblock %}

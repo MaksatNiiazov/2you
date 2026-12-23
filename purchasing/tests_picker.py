@@ -78,6 +78,33 @@ class ReceivingProductTests(StockFixture, TestCase):
         line = self.shipment.lines.get()
         self.assertEqual((line.qty, line.purchase_price), (4, 25))
 
+    def test_inline_save_refreshes_summary_and_replaces_quantity(self):
+        data = {"product_id": self.product.pk, "barcode": self.variant.barcode,
+                "purchase_price": "12.50", "q": "элона"}
+        for qty in (3, 5):
+            response = self.client.post(
+                self.url("add_line"), {**data, "qty": qty}, follow=True,
+                HTTP_X_SHIPMENT_REFRESH="lines",
+            )
+            self.assertTemplateUsed(response, "purchasing/_shipment_refresh.html")
+            self.assertContains(response, "purchase-control-card")
+            self.assertContains(response, "shipment-lines-form")
+            self.assertNotContains(response, "shipment-create-product-modal")
+            self.assertIn("X-Shipment-Refresh", response["Vary"])
+            self.assertEqual(response.context["line_count"], 1)
+            self.assertEqual(response.context["total_qty"], qty)
+            self.assertEqual(response.context["total_cost"], qty * 12.5)
+            self.assertEqual(response.context["selected_product"]["variants"][0]["incoming_qty"], qty)
+        self.assertEqual(self.shipment.lines.get().qty, 5)
+        self.assertFalse(StockMovement.objects.exists())
+
+    def test_invalid_inline_quantity_leaves_draft_unmodified(self):
+        response = self.client.post(self.url("add_line"), {
+            "product_id": self.product.pk, "barcode": self.variant.barcode, "qty": "0",
+        }, follow=True, HTTP_X_SHIPMENT_REFRESH="lines")
+        self.assertContains(response, "Количество должно быть больше нуля")
+        self.assertFalse(self.shipment.lines.exists())
+
     def test_invalid_line_does_not_leave_new_catalog_variant(self):
         size = self.size_for("XL")
         with self.assertRaises(ConflictError):
