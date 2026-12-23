@@ -4,7 +4,16 @@
   const get = selector => dialog.querySelector(selector);
   const video = get('video'), status = get('[data-status]'), result = get('[data-result]');
   const start = get('[data-start]'), code = get('input');
-  let target, cameraAllowed = true, generation = 0, timer, searchTimer, library;
+  // Keep the scanner available when a phone turns sideways.
+  const mobile = window.matchMedia(
+    '(max-width: 700px), (orientation: landscape) and (max-height: 700px) and (pointer: coarse) and (hover: none)'
+  );
+  const searchHint = 'Введите название товара, чтобы увидеть его варианты и цены.';
+  let target, generation = 0, timer, searchTimer, library;
+
+  function cameraAllowed(field) {
+    return mobile.matches || field?.id === 'shipment-barcode-input' || field?.id === 'inventory-barcode-input';
+  }
 
   function loadReader() {
     if (!library) library = new Promise((resolve, reject) => {
@@ -22,7 +31,7 @@
     video.srcObject?.getTracks().forEach(track => track.stop());
     video.srcObject = null;
     video.hidden = true;
-    start.hidden = !cameraAllowed;
+    start.hidden = !cameraAllowed(target);
   }
   function renderProducts(products) {
     result.replaceChildren();
@@ -236,6 +245,7 @@
     };
   }
   async function scan() {
+    if (!cameraAllowed(target)) return;
     stop();
     const current = generation;
     code.value = '';
@@ -301,8 +311,9 @@
     }
   }
   function open(field = null) {
+    const withCamera = cameraAllowed(field);
+    if (field && !withCamera) return;
     target = field;
-    cameraAllowed = Boolean(field) || window.matchMedia('(max-width:700px)').matches;
     get('h2').textContent = field ? 'Сканировать товар' : 'Проверить цену';
     get('label[for=scan-code]').textContent = field ? 'Название товара или штрихкод' : 'Название товара';
     code.placeholder = field ? 'Введите название или штрихкод' : 'Начните вводить название';
@@ -310,11 +321,10 @@
     start.textContent = 'Включить камеру';
     code.value = '';
     result.replaceChildren();
-    start.hidden = !cameraAllowed;
-    status.textContent = cameraAllowed
-      ? '' : 'Введите название товара, чтобы увидеть его варианты и цены.';
+    start.hidden = !withCamera;
+    status.textContent = withCamera ? '' : searchHint;
     dialog.showModal();
-    if (cameraAllowed) scan();
+    if (withCamera) scan();
   }
   code.addEventListener('input', () => {
     if (target) return;
@@ -340,7 +350,7 @@
   dialog.oncancel = stop;
   window.addEventListener('pagehide', stop);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && dialog.open && start.hidden) {
+    if (document.hidden && dialog.open && cameraAllowed(target) && start.hidden) {
       stop();
       status.textContent = 'Камера приостановлена.';
     }
@@ -361,6 +371,26 @@
     camera.className = 'btn btn-secondary camera-launch';
     camera.textContent = 'Сканировать камерой';
     camera.onclick = () => open(field);
-    (field.closest('.purchase-search-control') || field).before(camera);
+    const anchor = field.closest('.purchase-search-control') || field;
+    function updateCameraButton() {
+      if (cameraAllowed(field)) anchor.before(camera);
+      else camera.remove();
+    }
+    updateCameraButton();
+    if (field.id === 'barcode-input') mobile.addEventListener('change', updateCameraButton);
+  });
+  mobile.addEventListener('change', () => {
+    if (!dialog.open) return;
+    if (target && !cameraAllowed(target)) {
+      stop();
+      dialog.close();
+      target.focus();
+    } else if (!target) {
+      if (!mobile.matches && start.hidden) {
+        stop();
+        status.textContent = searchHint;
+      }
+      start.hidden = !mobile.matches;
+    }
   });
 })();
