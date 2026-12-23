@@ -1,13 +1,18 @@
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 
 from audit.models import StockMovement
 from catalog.models import Product, ProductVariant
-from catalog.services import format_barcode_display, get_variant_by_barcode, prefer_stocked_variants, search_variants
+from catalog.services import (
+    format_barcode_display,
+    get_variant_by_barcode,
+    prefer_stocked_variants,
+    search_variants,
+    variant_search_filter,
+)
 from core.exceptions import PermissionDenied
 from core.models import Store
 from core.permissions import require_store_permission, user_has_store_permission
@@ -166,14 +171,7 @@ def stock_overview(request, store_id):
         is_active=True,
     ).select_related("product", "color", "print_pattern", "size", "store").prefetch_related("additional_colors")
     if query:
-        variants = variants.filter(
-            Q(barcode__icontains=query)
-            | Q(product__name__icontains=query)
-            | Q(color__name__icontains=query)
-            | Q(additional_colors__name__icontains=query)
-            | Q(print_pattern__name__icontains=query)
-            | Q(size__name__icontains=query)
-        ).distinct()
+        variants = variants.filter(variant_search_filter(query)).distinct()
     variants = prefer_stocked_variants(variants).order_by(
         "store__name",
         "product__name",
@@ -255,14 +253,7 @@ def stock_movements(request, store_id):
         if selected_variant:
             movements = movements.filter(variant_id=selected_variant.id)
     if query:
-        movements = movements.filter(
-            Q(variant__barcode__icontains=query)
-            | Q(variant__product__name__icontains=query)
-            | Q(variant__color__name__icontains=query)
-            | Q(variant__additional_colors__name__icontains=query)
-            | Q(variant__print_pattern__name__icontains=query)
-            | Q(variant__size__name__icontains=query)
-        ).distinct()
+        movements = movements.filter(variant_search_filter(query, prefix="variant__")).distinct()
 
     movements = movements.order_by("-created_at", "-id")
     page_obj, page_size, page_sizes, query_params = paginate_queryset(request, movements)

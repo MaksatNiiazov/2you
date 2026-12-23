@@ -1073,6 +1073,15 @@ def prefer_stocked_variants(queryset, *, cart=None):
     return queryset.filter(available | ~Exists(siblings))
 
 
+def variant_search_filter(query, *, prefix=""):
+    """Match variant fields directly or through a relation such as StockMovement.variant."""
+    # SQLite's default LIKE does not fold Cyrillic case. Product.save normalizes name_search.
+    matches = Q(**{f"{prefix}product__name_search__contains": normalize_product_search_name(query)})
+    for field in ("color__name", "additional_colors__name", "print_pattern__name", "size__name", "barcode"):
+        matches |= Q(**{f"{prefix}{field}__icontains": query})
+    return matches
+
+
 def search_variants(*, store, query, limit=20, cart=None, include_empty=False, receiving=False):
     """
     Universal product lookup.
@@ -1112,14 +1121,7 @@ def search_variants(*, store, query, limit=20, cart=None, include_empty=False, r
                 return exact_barcode_qs
             return prefer_stocked_variants(exact_barcode_qs, cart=cart)
 
-    search_filter = (
-        Q(product__name_search__contains=normalize_product_search_name(value))
-        | Q(color__name__icontains=value)
-        | Q(additional_colors__name__icontains=value)
-        | Q(print_pattern__name__icontains=value)
-        | Q(size__name__icontains=value)
-        | Q(barcode__icontains=value)
-    )
+    search_filter = variant_search_filter(value)
     for candidate in candidates:
         if candidate != value:
             search_filter = search_filter | Q(barcode__icontains=candidate)
