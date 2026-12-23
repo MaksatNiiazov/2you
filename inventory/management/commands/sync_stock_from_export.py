@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 
 from core.models import Store
-from inventory.import_services import preview_stock_sync, sync_stock_from_export
+from inventory.import_services import STOCK_COLUMN_LABELS, preview_stock_sync, sync_stock_from_export
 
 
 class Command(BaseCommand):
@@ -16,6 +16,17 @@ class Command(BaseCommand):
         parser.add_argument("--actor", default="2you", help="Active username recorded in the audit log.")
         parser.add_argument("--source-sha256", default="", help="SHA-256 of the original workbook.")
         parser.add_argument("--source-label", default="", help="Original workbook name for the audit trail.")
+        parser.add_argument(
+            "--stock-column",
+            choices=tuple(STOCK_COLUMN_LABELS),
+            default="stock_gs",
+            help="Source column for target stock (default: stock_gs).",
+        )
+        parser.add_argument(
+            "--archive-zero-stock",
+            action="store_true",
+            help="Deactivate variants and products whose imported stock is zero, preserving their history.",
+        )
         parser.add_argument("--dry-run", action="store_true", help="Show the reconciliation without writing anything.")
 
     def handle(self, *args, **options):
@@ -31,13 +42,16 @@ class Command(BaseCommand):
                 csv_path=csv_path,
                 store=store,
                 source_sha256=options["source_sha256"],
+                stock_column=options["stock_column"],
             )
         except (OSError, UnicodeError, ValueError) as exc:
             raise CommandError(str(exc)) from exc
 
         self.stdout.write(f"Магазин: {store.name} (ID {store.pk})")
         self.stdout.write(f"Файл: {options['source_label'] or csv_path.name}")
-        self.stdout.write("Колонка количества: ВСЕ (222 + ГС); отрицательные строки считаются нулём.")
+        self.stdout.write(
+            f"Колонка количества: {STOCK_COLUMN_LABELS[options['stock_column']]}; отрицательные строки считаются нулём."
+        )
         self.stdout.write(f"Строк исходного файла: {summary['row_counts'].get('source_rows', 0)}; точных повторов удалено: {summary['exact_duplicates']}")
         self.stdout.write(f"Текущих вариантов: {summary['existing_variants']}; совпало по штрихкоду: {summary['mapped_by_barcode']}; "
                           f"по названию, атрибутам и артикулу: {summary['mapped_by_attributes']}")
@@ -48,6 +62,10 @@ class Command(BaseCommand):
                           f"целевой итог: {summary['target_total']}; текущий итог: {summary['current_total']}")
         self.stdout.write(f"Повторных штрихкодов разрешено по атрибутам: {summary['duplicate_barcode_groups']}; "
                           f"внутренних штрихкодов: {summary['generated_barcodes']}")
+        if options["archive_zero_stock"]:
+            self.stdout.write(
+                f"Будет скрыто вариантов без остатка: {summary['variants_to_deactivate']} (история сохраняется)."
+            )
         self.stdout.write(f"SHA-256 исходного файла: {summary['source_hash']}")
         self.stdout.write(f"SHA-256 CSV: {summary['csv_hash']}")
 
@@ -75,6 +93,8 @@ class Command(BaseCommand):
                 actor=actor,
                 source_sha256=options["source_sha256"],
                 source_label=options["source_label"],
+                stock_column=options["stock_column"],
+                archive_zero_stock=options["archive_zero_stock"],
             )
         except get_user_model().DoesNotExist as exc:
             raise CommandError(f"Активный пользователь не найден: {options['actor']}") from exc
@@ -86,4 +106,9 @@ class Command(BaseCommand):
                           f"создано вариантов: {result['created_variants']}")
         self.stdout.write(f"Остаток: {result['before_total']} → {result['after_total']}; "
                           f"записано движений: {result['movement_count']}")
+        if options["archive_zero_stock"]:
+            self.stdout.write(
+                f"Скрыто вариантов: {result['deactivated_variants']}; "
+                f"карточек: {result['deactivated_products']} (история сохранена)."
+            )
         self.stdout.write(f"Audit: stock.import_sync; источник SHA-256: {result['source_hash']}")

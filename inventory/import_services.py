@@ -26,7 +26,16 @@ from inventory.services import apply_import_stock_counts
 from warehouse.services import require_stock_access
 
 
-def _read_source_rows(csv_path):
+STOCK_COLUMN_LABELS = {
+    "stock_total": "ВСЕ",
+    "stock_222": "222",
+    "stock_gs": "ГС",
+}
+
+
+def _read_source_rows(csv_path, *, stock_column="stock_gs"):
+    if stock_column not in STOCK_COLUMN_LABELS:
+        raise ValueError("Неизвестная колонка остатков.")
     path = Path(csv_path)
     with path.open("r", encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
@@ -47,7 +56,9 @@ def _read_source_rows(csv_path):
             if not source["name"]:
                 continue
             counts["source_rows"] += 1
-            amount = _signed_decimal(source["stock_total"], default=Decimal("0")) or Decimal("0")
+            amount = _signed_decimal(source[stock_column] or "0")
+            if amount is None:
+                raise ValueError(f"Строка {row_number}: неверный остаток в колонке {STOCK_COLUMN_LABELS[stock_column]}.")
             if amount > 0:
                 counts["positive_rows"] += 1
             elif amount < 0:
@@ -68,7 +79,8 @@ def _read_source_rows(csv_path):
                 "article_key": source["article"].strip(),
                 "barcode": source["barcode"].strip(),
                 "amount": amount,
-                "quantity": _quantity(source["stock_total"]),
+                "quantity": _quantity(source[stock_column]),
+                "stock_column": stock_column,
             })
 
     return records, dict(counts), exact_duplicates, hashlib.sha256(path.read_bytes()).hexdigest()
@@ -108,7 +120,7 @@ def _combined_record(records, quantity):
     record = {**first, "source": dict(first["source"]), "source_rows": [item["row_number"] for item in records]}
     record["amount"] = Decimal(quantity)
     record["quantity"] = quantity
-    record["source"]["stock_total"] = str(quantity)
+    record["selected_stock_quantity"] = str(quantity)
     record["assigned_barcode"] = record["barcode"]
     return record
 
@@ -118,6 +130,14 @@ def _record_identity(record):
         _family_attribute_key(record["parsed"]["family_key"], _attribute_key(record["parsed"])),
         _norm(record["article_key"]),
     )
+
+
+def _article_split_product_name(base_name, record, *, include_barcode=False):
+    article = record.get("article_key") or record["source"].get("article", "").strip()
+    suffix = f"арт. {article}" if article else f"штрихкод {record.get('barcode') or record['row_number']}"
+    if include_barcode and record.get("barcode"):
+        suffix = f"{suffix} · штрихкод {record['barcode']}"
+    return f"{base_name} · {suffix}"[:255]
 
 
 def _find_existing_attribute_matches(record, existing_by_attributes):
@@ -130,8 +150,10 @@ def _find_existing_attribute_matches(record, existing_by_attributes):
     return matches
 
 
-def _build_reconciliation(*, csv_path, store, source_sha256="", lock_variants=False):
-    records, row_counts, exact_duplicates, csv_hash = _read_source_rows(csv_path)
+def _build_reconciliation(*, csv_path, store, source_sha256="", lock_variants=False, stock_column="stock_gs"):
+    records, row_counts, exact_duplicates, csv_hash = _read_source_rows(csv_path, stock_column=stock_column)
+    if not row_counts.get("positive_rows"):
+        raise ValueError(f"Нет положительных остатков в колонке {STOCK_COLUMN_LABELS[stock_column]}. Импорт отменён.")
     variant_query = (
         ProductVariant.objects.filter(store=store)
         .select_related("product", "color", "print_pattern", "size")
@@ -363,19 +385,115 @@ def _build_reconciliation(*, csv_path, store, source_sha256="", lock_variants=Fa
                     "action": "Товар не создан: в каталоге несколько карточек с таким названием.",
                 })
             continue
-        product = product_matches[0] if product_matches else None
+        base_product = product_matches[0] if product_matches else None
         for record in group["records"]:
+            product_name = group["name"]
+            product = base_product
+            collision_split = group["collision_split"]
+            attribute_key = _attribute_key(record["parsed"])
+
+            if product is not None:
+                attribute_matches = [
+                    variant
+                    for variant in current_by_attributes.get(
+                        _family_attribute_key(product_name, attribute_key), []
+                    )
+                    if variant.product_id == product.pk
+                ]
+                article = _norm(record["article_key"])
+                exact_matches = (
+                    [variant for variant in attribute_matches if _norm(variant.article) == article]
+                    if article else attribute_matches
+                )
+                if len(exact_matches) == 1:
+                    variant = exact_matches[0]
+                    contributions[variant.pk] += record["quantity"]
+                    mapped_by_attributes.add(variant.pk)
+                    continue
+                if len(exact_matches) > 1:
+                    preserve_variant_ids.update(variant.pk for variant in exact_matches)
+                    unresolved.append({
+                        "kind": "ambiguous_article_attribute_match",
+                        "barcode": record["barcode"],
+                        "rows": record["source_rows"],
+                        "title": record["source"]["name"],
+                        "variant_ids": [variant.pk for variant in exact_matches],
+                        "action": "Количество оставлено по прежним остаткам: несколько вариантов совпали по атрибутам и артикулу.",
+                    })
+                    continue
+
+                if attribute_matches:
+                    # Distinct source articles can describe the same color,
+                    # print, and size. Keep them in separate product cards.
+                    product_name = _article_split_product_name(group["name"], record)
+                    collision_split = True
+                    split_matches = products_by_name.get(_norm(product_name), [])
+                    if len(split_matches) > 1:
+                        unresolved.append({
+                            "kind": "ambiguous_article_product",
+                            "barcode": record["barcode"],
+                            "rows": record["source_rows"],
+                            "title": record["source"]["name"],
+                            "family": product_name,
+                            "action": "Товар не создан: несколько карточек совпали с названием и артикулом.",
+                        })
+                        continue
+
+                    product = split_matches[0] if split_matches else None
+                    split_attribute_matches = current_by_attributes.get(
+                        _family_attribute_key(product_name, attribute_key), []
+                    )
+                    split_exact_matches = (
+                        [variant for variant in split_attribute_matches if _norm(variant.article) == article]
+                        if article else split_attribute_matches
+                    )
+                    if len(split_exact_matches) == 1:
+                        variant = split_exact_matches[0]
+                        contributions[variant.pk] += record["quantity"]
+                        mapped_by_attributes.add(variant.pk)
+                        continue
+                    if len(split_exact_matches) > 1:
+                        preserve_variant_ids.update(variant.pk for variant in split_exact_matches)
+                        unresolved.append({
+                            "kind": "ambiguous_article_attribute_match",
+                            "barcode": record["barcode"],
+                            "rows": record["source_rows"],
+                            "title": record["source"]["name"],
+                            "variant_ids": [variant.pk for variant in split_exact_matches],
+                            "action": "Количество оставлено по прежним остаткам: несколько вариантов совпали по атрибутам и артикулу.",
+                        })
+                        continue
+                    if split_attribute_matches:
+                        product_name = _article_split_product_name(group["name"], record, include_barcode=True)
+                        collision_split = True
+                        split_matches = products_by_name.get(_norm(product_name), [])
+                        if len(split_matches) > 1:
+                            unresolved.append({
+                                "kind": "ambiguous_article_product",
+                                "barcode": record["barcode"],
+                                "rows": record["source_rows"],
+                                "title": record["source"]["name"],
+                                "family": product_name,
+                                "action": "Товар не создан: несколько карточек совпали с артикулом и штрихкодом.",
+                            })
+                            continue
+                        product = split_matches[0] if split_matches else None
+                    collision_splits += 1
+
             additions.append({
                 "record": record,
                 "product_id": product.pk if product else None,
-                "product_name": group["name"],
-                "collision_split": group["collision_split"],
+                "product_name": product_name,
+                "collision_split": collision_split,
             })
 
     target_counts = {
         variant.pk: variant.on_hand_qty if variant.pk in preserve_variant_ids else contributions.get(variant.pk, 0)
         for variant in variants
     }
+    variants_to_deactivate = sum(
+        1 for variant in variants if variant.is_active and target_counts[variant.pk] == 0
+    )
     source_positive_units = sum(max(0, record["quantity"]) for record in records)
     new_units = sum(item["record"]["quantity"] for item in additions)
     target_total = sum(target_counts.values()) + new_units
@@ -403,6 +521,8 @@ def _build_reconciliation(*, csv_path, store, source_sha256="", lock_variants=Fa
         "new_units": new_units,
         "target_total": target_total,
         "current_total": sum(variant.on_hand_qty for variant in variants),
+        "stock_column": stock_column,
+        "variants_to_deactivate": variants_to_deactivate,
         "mapped_by_barcode": len(mapped_by_barcode),
         "mapped_by_attributes": len(mapped_by_attributes),
         "zeroed_absent_variants": sum(
@@ -411,16 +531,21 @@ def _build_reconciliation(*, csv_path, store, source_sha256="", lock_variants=Fa
         ),
         "duplicate_barcode_groups": sum(len(rows) > 1 for rows in rows_by_barcode.values()),
         "duplicate_barcode_extra_rows": sum(len(rows) - 1 for rows in rows_by_barcode.values() if len(rows) > 1),
-        "new_product_families": len({item["product_name"] for item in additions if item["product_id"] is None}),
+        "new_product_families": len({_norm(item["product_name"]) for item in additions if item["product_id"] is None}),
         "generated_barcodes": sum(not item["record"].get("assigned_barcode") for item in additions),
         "group_collisions": group_collisions,
         "collision_splits": collision_splits,
     }
 
 
-def preview_stock_sync(*, csv_path, store, source_sha256=""):
+def preview_stock_sync(*, csv_path, store, source_sha256="", stock_column="stock_gs"):
     """Non-mutating reconciliation summary for the full report."""
-    preview = _build_reconciliation(csv_path=csv_path, store=store, source_sha256=source_sha256)
+    preview = _build_reconciliation(
+        csv_path=csv_path,
+        store=store,
+        source_sha256=source_sha256,
+        stock_column=stock_column,
+    )
     return {
         key: value for key, value in preview.items()
         if key not in {"records", "variants", "target_counts", "additions"}
@@ -432,7 +557,10 @@ def preview_stock_sync(*, csv_path, store, source_sha256=""):
 
 
 @transaction.atomic
-def sync_stock_from_export(*, csv_path, store, actor, source_sha256="", source_label=""):
+def sync_stock_from_export(
+    *, csv_path, store, actor, source_sha256="", source_label="",
+    stock_column="stock_gs", archive_zero_stock=False,
+):
     """Create missing positive variants and immediately apply every stock count."""
     store = require_stock_access(actor, store, "inventory.session.accept")
     preview = _build_reconciliation(
@@ -440,6 +568,7 @@ def sync_stock_from_export(*, csv_path, store, actor, source_sha256="", source_l
         store=store,
         source_sha256=source_sha256,
         lock_variants=True,
+        stock_column=stock_column,
     )
     source_hash = preview["source_hash"]
     if AuditLog.objects.filter(
@@ -509,13 +638,15 @@ def sync_stock_from_export(*, csv_path, store, actor, source_sha256="", source_l
             "original_barcode": source_barcode,
             "original_article": source["article"],
             "original_title": source["name"],
-            "inferred_family": item["product_name"],
+            "inferred_family": parsed["family_name"],
             "inferred_colors": color_names,
             "inferred_print": print_name,
             "inferred_size": size_name,
             "stock_222": source["stock_222"],
             "stock_gs": source["stock_gs"],
             "stock_total": source["stock_total"],
+            "imported_stock_column": STOCK_COLUMN_LABELS[stock_column],
+            "imported_stock_quantity": record["quantity"],
             "purchase_price": source["purchase_price"],
             "minimum_sell_price": source["minimum_sell_price"],
             "sell_price": source["sell_price"],
@@ -525,6 +656,9 @@ def sync_stock_from_export(*, csv_path, store, actor, source_sha256="", source_l
             "import_warnings": (
                 ["Для исходного штрихкода создан внутренний: исходный код отсутствовал или повторялся."]
                 if not assigned_barcode else []
+            ) + (
+                ["Карточка разделена по артикулу: совпадали цвет, принт и размер."]
+                if item["collision_split"] else []
             ),
         }
         variant = create_variant(
@@ -556,7 +690,7 @@ def sync_stock_from_export(*, csv_path, store, actor, source_sha256="", source_l
         metadata={
             "source_file": source_label.strip() or preview["source_name"],
             "csv_sha256": preview["csv_hash"],
-            "source_column": "ВСЕ",
+            "source_column": STOCK_COLUMN_LABELS[stock_column],
             "source_rows": preview["row_counts"],
             "exact_duplicate_rows_removed": preview["exact_duplicates"],
             "source_positive_units": preview["source_positive_units"],
@@ -568,6 +702,7 @@ def sync_stock_from_export(*, csv_path, store, actor, source_sha256="", source_l
             "negative_rows_clamped": preview["row_counts"].get("negative_rows", 0),
             "absent_catalog_variants_zeroed": preview["zeroed_absent_variants"],
         },
+        deactivate_zero_stock=archive_zero_stock,
     )
     return {
         "created_products": len(created_product_ids),
@@ -576,6 +711,8 @@ def sync_stock_from_export(*, csv_path, store, actor, source_sha256="", source_l
         "before_total": movement_result["before_total"],
         "after_total": movement_result["after_total"],
         "movement_count": len(movement_result["movements"]),
+        "deactivated_variants": movement_result["deactivated_variants"],
+        "deactivated_products": movement_result["deactivated_products"],
         "unresolved": preview["unresolved"],
         "source_hash": source_hash,
     }

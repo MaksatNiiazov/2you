@@ -4,7 +4,7 @@ from django.utils import timezone
 from audit.services import log_action, record_stock_movement
 from audit.models import StockMovement
 from catalog.services import expand_barcode_candidates
-from catalog.models import ProductVariant
+from catalog.models import Product, ProductVariant
 from core.exceptions import BusinessMismatchError, ConflictError, InventorySessionStateError, NotFoundError
 from warehouse.services import require_stock_access, validate_warehouse, validate_variant, stock_quantity
 from .models import InventorySession, InventorySessionItem
@@ -97,46 +97,71 @@ def submit_session(*, session, actor):
 
 
 @transaction.atomic
-def apply_import_stock_counts(*, store, warehouse, actor, counted_qty_by_variant_id, source_sha256, metadata):
+def apply_import_stock_counts(
+    *, store, warehouse, actor, counted_qty_by_variant_id, source_sha256, metadata,
+    deactivate_zero_stock=False,
+):
     """Apply imported quantities directly and audit every changed variant."""
     store = require_stock_access(actor, store, "inventory.session.accept")
     warehouse = validate_warehouse(store, warehouse)
+    if deactivate_zero_stock:
+        from accounts.services import require_permission
+        from catalog.services import update_product, update_variant_status
+
+        require_permission(actor, store.business, "catalog.product.edit")
+        require_permission(actor, store.business, "catalog.variant.manage")
     variants = list(
         ProductVariant.objects.select_for_update()
         .filter(store=store)
+        .select_related("product", "color", "size")
+        .prefetch_related("additional_colors", "print_pattern")
         .order_by("pk")
     )
     if {variant.pk for variant in variants} != set(counted_qty_by_variant_id):
         raise ConflictError("Импортные количества не покрывают все варианты магазина.")
-
     before_total = sum(variant.on_hand_qty for variant in variants)
     changed = []
+    deactivated_variant_ids = []
     for variant in variants:
         validate_variant(store, variant)
         counted_qty = stock_quantity(counted_qty_by_variant_id[variant.pk], allow_zero=True)
         delta = counted_qty - variant.on_hand_qty
-        if not delta:
-            continue
-        before_qty = variant.on_hand_qty
-        variant.on_hand_qty = counted_qty
-        variant.save(update_fields=["on_hand_qty"])
-        record_stock_movement(
-            variant=variant,
-            store=store,
-            warehouse=warehouse,
-            delta=delta,
-            reason=StockMovement.Reason.CORRECTION,
-            ref_type="StockSync",
-            ref_id=source_sha256,
-            created_by=actor,
-        )
-        changed.append({
-            "variant_id": variant.pk,
-            "barcode": variant.barcode,
-            "before_qty": before_qty,
-            "counted_qty": counted_qty,
-            "delta": delta,
-        })
+        if delta:
+            before_qty = variant.on_hand_qty
+            variant.on_hand_qty = counted_qty
+            variant.save(update_fields=["on_hand_qty"])
+            record_stock_movement(
+                variant=variant,
+                store=store,
+                warehouse=warehouse,
+                delta=delta,
+                reason=StockMovement.Reason.CORRECTION,
+                ref_type="StockSync",
+                ref_id=source_sha256,
+                created_by=actor,
+            )
+            changed.append({
+                "variant_id": variant.pk,
+                "barcode": variant.barcode,
+                "before_qty": before_qty,
+                "counted_qty": counted_qty,
+                "delta": delta,
+            })
+        if deactivate_zero_stock and counted_qty == 0 and variant.is_active:
+            update_variant_status(variant=variant, is_active=False, actor=actor)
+            deactivated_variant_ids.append(variant.pk)
+
+    deactivated_product_ids = []
+    if deactivate_zero_stock:
+        # A product can also be sold in another store.
+        archived_ids = set(deactivated_variant_ids)
+        affected_products = {v.product_id for v in variants if v.pk in archived_ids}
+        products_to_deactivate = Product.objects.filter(
+            business=store.business, pk__in=affected_products, is_active=True,
+        ).exclude(variants__is_active=True).order_by("pk")
+        for product in products_to_deactivate:
+            update_product(product=product, is_active=False, actor=actor)
+            deactivated_product_ids.append(product.pk)
 
     after_total = sum(counted_qty_by_variant_id.values())
     log_action(
@@ -144,11 +169,30 @@ def apply_import_stock_counts(*, store, warehouse, actor, counted_qty_by_variant
         "stock.import_sync",
         store,
         before={"variant_count": len(variants), "stock_total": before_total},
-        after={"variant_count": len(variants), "stock_total": after_total, "changed_variants": len(changed)},
-        metadata={**(metadata or {}), "source_sha256": source_sha256, "movements": changed},
+        after={
+            "variant_count": len(variants),
+            "stock_total": after_total,
+            "changed_variants": len(changed),
+            "deactivated_variants": len(deactivated_variant_ids),
+            "deactivated_products": len(deactivated_product_ids),
+        },
+        metadata={
+            **(metadata or {}),
+            "source_sha256": source_sha256,
+            "movements": changed,
+            "deactivated_variant_ids": deactivated_variant_ids,
+            "deactivated_product_ids": deactivated_product_ids,
+        },
         business=store.business,
     )
-    return {"variant_count": len(variants), "before_total": before_total, "after_total": after_total, "movements": changed}
+    return {
+        "variant_count": len(variants),
+        "before_total": before_total,
+        "after_total": after_total,
+        "movements": changed,
+        "deactivated_variants": len(deactivated_variant_ids),
+        "deactivated_products": len(deactivated_product_ids),
+    }
 
 
 @transaction.atomic
