@@ -41,7 +41,7 @@ class Command(BaseCommand):
         self.stdout.write(f"Будет импортировано строк после удаления точных дублей: {preview.row_count}")
         self.stdout.write(f"Собранных карточек товаров: {preview.family_count}")
         self.stdout.write(f"Цветовых сочетаний: {preview.colors}; принтов: {preview.prints}; размеров: {preview.sizes}")
-        self.stdout.write(f"Суммарный остаток ВСЕ: {preview.positive_stock_total}")
+        self.stdout.write(f"Суммарный остаток ГС: {preview.positive_stock_total}")
         self.stdout.write(f"Пропущено строк без положительного остатка: {preview.zero_or_negative_rows_skipped}")
         self.stdout.write(f"Из них с отрицательным остатком: {preview.negative_stock_rows_skipped}")
         self.stdout.write(f"Повторных артикулов: {preview.repeated_article_count}; конфликтов одинаковых цвет-размер: {preview.collision_count}")

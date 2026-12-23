@@ -19,12 +19,17 @@ def _locked_session(session, actor, permission, expected_status):
     return session
 
 
+def variants_for_stock_count(store):
+    """Omit empty archived variants but retain any physical stock for reconciliation."""
+    return ProductVariant.objects.filter(store=store).exclude(is_active=False, on_hand_qty=0)
+
+
 @transaction.atomic
 def start_session(*, store, warehouse, actor):
     store = require_stock_access(actor, store, "inventory.session.start")
     warehouse = validate_warehouse(store, warehouse)
     # Complete all locks before recording the snapshot timestamp.
-    variants = list(ProductVariant.objects.select_for_update().filter(store=store).order_by("pk"))
+    variants = list(variants_for_stock_count(store).select_for_update().order_by("pk"))
     for variant in variants:
         validate_variant(store, variant)
         stock_quantity(variant.on_hand_qty, allow_zero=True)
@@ -198,7 +203,7 @@ def apply_import_stock_counts(
 @transaction.atomic
 def accept_session(*, session, actor):
     session = _locked_session(session, actor, "inventory.session.accept", InventorySession.Status.SUBMITTED)
-    variants = {variant.pk: variant for variant in ProductVariant.objects.select_for_update().filter(store=session.store).order_by("pk")}
+    variants = {variant.pk: variant for variant in variants_for_stock_count(session.store).select_for_update().order_by("pk")}
     items = list(InventorySessionItem.objects.select_for_update().filter(session=session).order_by("variant_id"))
     if not session.snapshot_at or set(variants) != {item.variant_id for item in items}:
         raise ConflictError("Catalog changed after inventory snapshot; restart the inventory session")

@@ -861,8 +861,8 @@ def product_detail(request, store_id, product_id):
         ),
         pk=product_id,
     )
-    variants_qs = (
-        ProductVariant.objects.filter(store=store, product=product)
+    variants_qs = prefer_stocked_variants(
+        ProductVariant.objects.filter(store=store, product=product, is_active=True)
         .select_related("color", "print_pattern", "size")
         .prefetch_related("additional_colors")
         .order_by("color__name", "size__sort_order", "size__name")
@@ -870,7 +870,7 @@ def product_detail(request, store_id, product_id):
     page_obj, page_size, page_sizes, query_params = paginate_queryset(request, variants_qs)
     page_numbers = build_page_window(page_obj)
     variants = page_obj.object_list
-    variant_total = variants_qs.count()
+    variant_total = page_obj.paginator.count
     product_images = list(product.images.all().order_by("sort_order", "id"))
     color_sets = list(
         product.color_image_sets.select_related("color").prefetch_related("images").order_by("sort_order", "id")

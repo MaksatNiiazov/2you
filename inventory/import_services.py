@@ -49,7 +49,8 @@ def _read_source_rows(csv_path, *, stock_column="stock_gs"):
         records, seen_exact = [], set()
         counts = Counter()
         exact_duplicates = 0
-        for row_number, raw in enumerate(reader, start=2):
+        for raw in reader:
+            row_number = reader.line_num
             source = {key: (raw.get(field_lookup[column]) or "").strip() for key, column in SOURCE_COLUMNS.items()}
             if source["name"].casefold() == SOURCE_COLUMNS["name"].casefold():
                 continue
@@ -65,6 +66,11 @@ def _read_source_rows(csv_path, *, stock_column="stock_gs"):
                 counts["negative_rows"] += 1
             else:
                 counts["zero_rows"] += 1
+
+            # A full snapshot already resets unmatched variants to zero. Rows
+            # without stock here must not compete for a barcode or an article.
+            if amount <= 0:
+                continue
 
             signature = tuple(source[key] for key in SOURCE_COLUMNS)
             if signature in seen_exact:

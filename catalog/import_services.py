@@ -293,32 +293,34 @@ def _read_rows(csv_path):
         positive_rows = 0
         no_stock_rows = 0
         negative_rows = 0
-        for csv_row_number, raw in enumerate(reader, start=2):
+        for raw in reader:
+            csv_row_number = reader.line_num
             source = {key: (raw.get(field_lookup[column]) or "").strip() for key, column in SOURCE_COLUMNS.items()}
             if source["name"].casefold() == SOURCE_COLUMNS["name"].casefold():
                 continue  # repeated embedded headers occur once in this export
             if not source["name"]:
                 continue
             source_rows += 1
-            total_stock = _signed_decimal(source["stock_total"], default=Decimal("0")) or Decimal("0")
-            if total_stock > 0:
+            gs_stock = _signed_decimal(source["stock_gs"] or "0")
+            if gs_stock is None or gs_stock != gs_stock.to_integral_value():
+                raise ValueError(f"Строка {csv_row_number}: неверный остаток в колонке ГС.")
+            if gs_stock > 0:
                 positive_rows += 1
             else:
                 no_stock_rows += 1
-                if total_stock < 0:
+                if gs_stock < 0:
                     negative_rows += 1
             signature = tuple(source[key] for key in SOURCE_COLUMNS)
             if signature in seen_exact:
                 duplicate_rows += 1
                 continue
             seen_exact.add(signature)
-            # Only merchandise with a positive overall balance is brought into
-            # the current store. Per-location source values are retained below.
-            if total_stock <= 0:
+            if gs_stock <= 0:
                 continue
             parsed = parse_legacy_name(source["name"])
             records.append({
                 "row_number": csv_row_number,
+                "quantity": int(gs_stock),
                 "source": source,
                 "parsed": parsed,
                 "article_key": source["article"].strip(),
@@ -461,7 +463,7 @@ def preview_legacy_catalog(csv_path):
     unique_prints = {row["parsed"]["print"] for row in records if row["parsed"]["print"]}
     unique_sizes = {row["parsed"]["size"] for row in records}
     missing_sell = sum(_decimal(row["source"]["sell_price"]) is None for row in records)
-    positive_total = sum(max(0, _quantity(row["source"]["stock_total"])) for row in records)
+    positive_total = sum(row["quantity"] for row in records)
     source_bytes = Path(csv_path).read_bytes()
     return LegacyImportPreview(
         source_hash=hashlib.sha256(source_bytes).hexdigest(), source_row_count=source_rows,
@@ -499,6 +501,8 @@ def write_legacy_review_csv(csv_path, output_path):
 @transaction.atomic
 def import_legacy_catalog(*, csv_path, store, actor, replace_existing=False):
     preview = preview_legacy_catalog(csv_path)
+    if not preview.positive_stock_total:
+        raise ConflictError("В колонке ГС нет положительных остатков. Импорт отменён.")
     if ProductVariant.objects.filter(source_data__legacy_source_hash=preview.source_hash).exists():
         raise ConflictError("This source file has already been imported.")
     if replace_existing:
@@ -526,7 +530,6 @@ def import_legacy_catalog(*, csv_path, store, actor, replace_existing=False):
     created_variants = 0
     generated_barcodes = 0
     missing_prices = 0
-    clamped_stock_rows = 0
     stock_total = 0
 
     for group in groups:
@@ -564,10 +567,7 @@ def import_legacy_catalog(*, csv_path, store, actor, replace_existing=False):
                 sell_price = Decimal("0")
             purchase_price = _decimal(source["purchase_price"])
             min_price = _decimal(source["minimum_sell_price"])
-            stock_value = _signed_decimal(source["stock_total"], default=Decimal("0")) or Decimal("0")
-            quantity = max(0, int(stock_value))
-            if stock_value < 0:
-                clamped_stock_rows += 1
+            quantity = record["quantity"]
             stock_total += quantity
             source_data = {
                 "legacy_source_hash": preview.source_hash,
@@ -591,14 +591,14 @@ def import_legacy_catalog(*, csv_path, store, actor, replace_existing=False):
                 "stock_222": source["stock_222"],
                 "stock_gs": source["stock_gs"],
                 "stock_total": source["stock_total"],
+                "imported_stock_column": SOURCE_COLUMNS["stock_gs"],
+                "imported_stock_quantity": quantity,
                 "minimum_sell_price": source["minimum_sell_price"],
                 "purchase_price": source["purchase_price"],
                 "sell_price": source["sell_price"],
                 "note": source["note"],
                 "import_warnings": [],
             }
-            if stock_value < 0:
-                source_data["import_warnings"].append("Отрицательный остаток ограничен нулём в новой базе.")
             if not source_barcode:
                 source_data["import_warnings"].append("В исходной строке отсутствовал штрих-код; создан новый.")
             elif not usable_barcode:
@@ -634,7 +634,7 @@ def import_legacy_catalog(*, csv_path, store, actor, replace_existing=False):
             "stock_total": stock_total,
             "print_patterns": len(prints),
         },
-        metadata={"replace_existing": replace_existing, "preview": preview.__dict__},
+        metadata={"replace_existing": replace_existing, "preview": preview.__dict__, "source_column": SOURCE_COLUMNS["stock_gs"]},
         business=store.business,
     )
     return {
@@ -645,7 +645,7 @@ def import_legacy_catalog(*, csv_path, store, actor, replace_existing=False):
         "sizes": len(sizes),
         "generated_barcodes": generated_barcodes,
         "missing_sell_prices": missing_prices,
-        "negative_stock_rows_clamped": clamped_stock_rows,
+        "negative_stock_rows_clamped": 0,
         "stock_total": stock_total,
         "source_hash": preview.source_hash,
     }

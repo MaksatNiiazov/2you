@@ -9,10 +9,10 @@ from django.db.models.functions import Coalesce, ExtractWeekDay, TruncDay, Trunc
 from django.shortcuts import render
 from django.utils import timezone
 
-from catalog.models import ProductVariant
 from core.exceptions import PermissionDenied
 from core.permissions import can_view_reports_all_stores, require_store_permission, user_has_store_permission
 from core.utils import build_page_window, paginate_queryset
+from inventory.services import variants_for_stock_count
 from pos.models import SaleItem, SalePayment, SaleReceipt
 from reports.utils import build_workbook, workbook_response
 from reports.services import payment_ledger, profit_ledger
@@ -514,9 +514,9 @@ def inventory_report(request):
     require_store_permission(request.user, store, "reports.view")
     if export:
         require_store_permission(request.user, store, "reports.export")
-    variants = ProductVariant.objects.select_related(
+    variants = variants_for_stock_count(store).select_related(
         "product", "color", "print_pattern", "size", "store"
-    ).prefetch_related("additional_colors").filter(store=store)
+    ).prefetch_related("additional_colors")
 
     rows = [
         [
