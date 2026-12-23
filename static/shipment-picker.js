@@ -214,7 +214,7 @@
     function openModal(modal) {
         modal.classList.remove('is-hidden');
         modal.setAttribute('aria-hidden', 'false');
-        modal.querySelector('form input:not([type=hidden]), form select:not([disabled])')?.focus();
+        modal.querySelector('form .color-trigger, form input:not([type=hidden]), form select:not([disabled],[hidden])')?.focus();
     }
     function closeModal(modal) {
         modal.classList.add('is-hidden');
@@ -226,6 +226,17 @@
             button.addEventListener('click', () => closeModal(modal)));
         modal.addEventListener('keydown', event => {
             if (event.key === 'Escape') closeModal(modal);
+            if (event.key !== 'Tab') return;
+            const controls = [...modal.querySelectorAll('input,button,select,textarea,a[href]')]
+                .filter(control => !control.disabled && control.getClientRects().length);
+            const first = controls[0], last = controls.at(-1);
+            if (event.shiftKey && event.target === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && event.target === last) {
+                event.preventDefault();
+                first.focus();
+            }
         });
     }
     newProduct?.addEventListener('click', () => openModal(productModal));

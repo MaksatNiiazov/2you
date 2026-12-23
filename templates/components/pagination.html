@@ -30,8 +30,8 @@
                     <input type="hidden" name="{{ key }}" value="{{ value }}">
                 {% endif %}
             {% endfor %}
-            <label>На странице</label>
-            <select name="page_size" onchange="this.form.submit()">
+            <label for="page-size">На странице</label>
+            <select id="page-size" name="page_size" onchange="this.form.submit()">
                 {% for size in page_sizes %}
                     <option value="{{ size }}" {% if size == page_size %}selected{% endif %}>{{ size }}</option>
                 {% endfor %}

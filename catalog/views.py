@@ -883,6 +883,8 @@ def product_detail(request, store_id, product_id):
             "product": product,
             "variants": variants,
             "variant_total": variant_total,
+            "can_manage_images": (can_manage_product or can_manage_variant)
+            and user_has_any_business_permission(request.user, ["catalog.image.manage"]),
             "product_images": product_images,
             "color_sets": color_sets,
             "can_manage_product": can_manage_product,

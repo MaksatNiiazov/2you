@@ -7,8 +7,8 @@
 <div class="card mb-16">
     <form method="get" class="form stock-filter-form">
         <div class="field">
-            <label>Поиск (штрихкод или название)</label>
-            <input type="text" name="q" value="{{ query }}" autocomplete="off" />
+            <label for="stock-query">Поиск</label>
+            <input type="search" id="stock-query" enterkeyhint="search" placeholder="Штрихкод или название" name="q" value="{{ query }}" autocomplete="off" />
         </div>
         <div class="field">
             <label>Магазины</label>

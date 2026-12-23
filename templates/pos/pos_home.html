@@ -18,7 +18,7 @@
                     {% csrf_token %}
                     <div class="field pos-search-field">
                         <label for="barcode-input">Штрихкод или название</label>
-                        <input class="input-lg scanner-input" type="text" name="barcode" placeholder="Сканируйте или начните вводить…" autofocus required autocomplete="off" spellcheck="false" inputmode="search" aria-describedby="scanner-help" data-currency="{{ store.business.currency_code }}" data-lookup-url="{% url 'pos:lookup' store.id %}" id="barcode-input" />
+                        <input class="input-lg scanner-input" type="text" name="barcode" placeholder="Название или штрихкод" enterkeyhint="search" autofocus required autocomplete="off" spellcheck="false" inputmode="search" aria-describedby="scanner-help" data-currency="{{ store.business.currency_code }}" data-lookup-url="{% url 'pos:lookup' store.id %}" id="barcode-input" />
                         <div class="scanner-status" id="scanner-help" role="status" aria-live="polite"><span class="status-dot" aria-hidden="true"></span>Сканер готов</div>
                         <div class="help-text text-danger is-hidden" id="lookup-error" role="alert"></div>
                         <div class="lookup-results is-hidden" id="lookup-results" aria-live="polite"></div>

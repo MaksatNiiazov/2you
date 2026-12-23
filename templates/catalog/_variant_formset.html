@@ -1,0 +1,10 @@
+{{ variant_formset.management_form }}
+<div id="variants-container">
+    {% for form in variant_formset.forms %}
+        {% include "catalog/_variant_fields.html" with number=forloop.counter %}
+    {% endfor %}
+</div>
+<button class="btn btn-secondary" type="button" id="add-variant-row">Добавить вариант</button>
+<template id="variants-empty">
+    {% include "catalog/_variant_fields.html" with form=variant_formset.empty_form %}
+</template>

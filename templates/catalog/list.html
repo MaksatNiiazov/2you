@@ -6,13 +6,12 @@
 {% block content %}
 <div class="card">
     <form method="get" class="form">
-        <div class="grid two">
+        <div class="catalog-filter-row">
             <div class="field">
-                <label>Поиск</label>
-                <input type="text" name="q" value="{{ query }}" placeholder="Штрихкод или название" />
+                <label for="catalog-query">Поиск</label>
+                <input type="search" id="catalog-query" enterkeyhint="search" name="q" value="{{ query }}" placeholder="Штрихкод или название" />
             </div>
             <div class="field">
-                <label>&nbsp;</label>
                 <div class="card-actions">
                     <button class="btn" type="submit">Показать</button>
                     {% if query %}

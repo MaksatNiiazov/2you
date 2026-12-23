@@ -1,0 +1,96 @@
+.product-editor {grid-template-columns:minmax(0,1fr)}
+:is(.product-editor, #shipment-create-product-modal) .grid.two > div > .field + .field {margin-top:14px}
+.product-editor :is(.grid > *, .color-row, .image-preview) {min-width:0;max-width:100%}
+.product-editor .image-preview {display:flex;flex-wrap:wrap;gap:12px;max-height:none}
+.product-editor .image-preview:empty {display:none}
+.product-editor .image-thumb {max-width:100%;object-fit:contain}
+.product-editor :is(.field, .card, .variant-entry, :target),
+.app .product-editor :is(input,select,textarea,.color-trigger) {scroll-margin-top:86px}
+#colors-container .color-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto;align-items:start}
+#colors-container .color-row .field {min-width:0}
+#colors-container .color-row .field:last-child {flex-direction:row-reverse;align-items:center;justify-content:flex-end;min-height:44px;align-self:end}
+#colors-container .color-row input[type=file] {width:100%;min-width:0}
+.editor-toolbar {
+    position:sticky;top:0;z-index:10;
+    display:flex;align-items:center;gap:10px;min-width:0;
+    background:var(--surface);padding:10px 16px;
+    border:1px solid var(--border);border-radius:12px;box-shadow:0 4px 14px #00000009;
+}
+.editor-toolbar strong {font-size:16px;flex:1;min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.editor-toolbar .btn {flex-shrink:0}
+#variants-container {display:grid;gap:14px;grid-template-columns:minmax(0,1fr);container-type:inline-size}
+#add-variant-row {margin:14px 0 6px}
+.variant-entry {margin:0;padding:0 16px 16px;min-width:0;border:1px solid var(--border);border-radius:12px}
+.variant-legend {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.variant-entry:target {border-color:var(--primary);box-shadow:0 0 0 2px var(--accent-soft)}
+.variant-entry:target .variant-head {background:var(--accent-soft)}
+.variant-target {display:none;color:var(--primary);font-size:12px;font-weight:700}
+.variant-entry:target .variant-target {display:block}
+[data-theme=dark] .variant-target {color:#95e3d6}
+.variant-head,.variant-identity,.variant-switches,.variant-code,.variant-switches label {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.variant-head {margin:0 -16px 14px;padding:4px 16px;border-radius:11px 11px 0 0;background:var(--surface-alt);justify-content:space-between}
+.variant-identity {column-gap:14px;padding:6px 0}
+.variant-code {color:var(--text-muted);font-size:12px}
+.variant-code input.variant-barcode-input[readonly] {
+    width:16ch;max-width:100%;min-width:0;font-size:14px;font-variant-numeric:tabular-nums;
+    min-height:0;border:none;padding:0;background:none;color:var(--text);opacity:1;-webkit-text-fill-color:currentColor;
+}
+.variant-switches {column-gap:16px}
+.variant-switches label {min-height:40px;cursor:pointer;font-size:13px}
+.variant-switches input,.color-options input {margin:0;width:19px;height:19px}
+.variant-remove {color:var(--danger)}
+.variant-removal-note {display:none;color:var(--danger);margin-top:10px;font-size:13px}
+.variant-entry:has(.variant-remove input:checked) {border-color:var(--danger)}
+.variant-entry:has(.variant-remove input:checked) .variant-removal-note {display:block}
+.variant-inputs {display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.variant-inputs .field {margin:0}
+.variant-inputs :is(select,input,.color-trigger),.color-trigger {min-height:44px}
+.variant-inputs .field > label {font-size:13px}
+.variant-entry .errorlist,.product-editor .errorlist {margin:0;padding:0;list-style:none;font-size:13px;color:var(--danger)}
+.variant-entry:has(.errorlist),.variant-entry [aria-invalid=true] {border-color:var(--danger)}
+@container (max-width:850px) {
+    .variant-inputs {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container (max-width:555px) {
+    .variant-inputs {grid-template-columns:repeat(2,minmax(0,1fr))}
+    .variant-colors,.variant-code {grid-column:1/-1;flex-basis:100%}
+    .variant-head {gap:0;padding-block:6px}
+    .variant-identity {row-gap:3px}
+    .variant-switches:has(input[name$="-is_active"]) {width:100%;justify-content:space-between}
+    .variant-switches label {min-height:44px}
+    .variant-inputs .field > label {font-size:12px}
+    .variant-inputs :is(select,input:not([type=checkbox])) {padding-inline:8px}
+}
+@container (max-width:286px) {
+    .variant-inputs {grid-template-columns:minmax(0,1fr)}
+}
+.color-trigger {
+    display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;
+    padding:9px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);
+    width:100%;color:var(--text);font:inherit;overflow-wrap:anywhere;cursor:pointer;
+}
+.color-trigger::after {content:'';flex:none;width:6px;height:6px;margin-right:2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.color-trigger:hover,.color-options label:hover {border-color:var(--primary)}
+.color-dialog {padding:0;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);width:min(480px,94vw);max-height:92dvh}
+.color-dialog::backdrop {background:rgb(4 22 30 / 60%)}
+body:has(.color-dialog[open]) {overflow:hidden}
+.color-panel {display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:14px;padding:20px;max-height:90dvh}
+.color-panel .card-header,.color-panel h3 {margin:0}
+.color-panel :is(input[type=search],.btn) {min-height:44px}
+.color-panel input[type=search] {font-size:16px}
+.color-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:8px;overflow-y:auto;overscroll-behavior:contain;padding:3px}
+.color-options label:not([hidden]) {display:flex;align-items:center;gap:10px;min-height:46px;border:1px solid var(--border);border-radius:9px;padding:8px;cursor:pointer;overflow-wrap:anywhere}
+.color-options label:has(:checked) {border-color:var(--primary);background:var(--accent-soft)}
+.color-footer {display:flex;justify-content:space-between;gap:10px}
+@media(max-width:700px) {
+    #colors-container .color-row {grid-template-columns:minmax(0,1fr);gap:10px}
+    .editor-toolbar {gap:6px;padding:8px}
+    .editor-toolbar strong {font-size:14px}
+    .editor-toolbar .btn {padding-inline:10px}
+    .app .color-trigger {font-size:16px}
+    .app .variant-switches input,.color-options input {width:21px;height:21px}
+    .color-panel {padding:14px}
+    .product-editor .card:has(#variants-container) {padding:12px}
+    .variant-entry {padding:0 12px 12px}
+    .variant-head {margin-inline:-12px;padding-inline:12px}
+}

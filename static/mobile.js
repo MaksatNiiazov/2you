@@ -53,7 +53,8 @@
 
   function prepareTable(table) {
     if (!table?.tHead || table.dataset.mobileCardsReady || table.id === 'cart-table') return;
-    if (table.querySelector('tbody input:not([type=checkbox]), tbody select, tbody textarea')) return;
+    if (!table.tBodies.length) return;
+    if (table.querySelector('tbody input:not([type=hidden],[type=checkbox],[type=number]), tbody select, tbody textarea')) return;
     let wrap = table.closest('.table-wrap, .rbac-table-wrap');
     if (!wrap) {
       wrap = document.createElement('div');
@@ -101,10 +102,29 @@
       }
     }
   }
+  let fieldId = 0;
+  function prepareField(field) {
+    if (field.type === 'number' && !field.inputMode) {
+      const step = field.getAttribute('step');
+      field.inputMode = step === 'any' || Number(step) % 1 || Number(field.min) < 0 ? 'decimal' : 'numeric';
+    }
+    if (field.labels?.length || field.hasAttribute('aria-labelledby') || field.hasAttribute('aria-label')) return;
+    const group = field.closest('.field');
+    const label = group?.querySelector(':scope > label:not([for])');
+    if (label && !label.children.length && label.textContent.trim() &&
+        group.querySelectorAll('input:not([type=hidden]),textarea,select').length === 1) {
+      if (!field.id) field.id = 'app-control-' + (++fieldId);
+      label.htmlFor = field.id;
+    }
+  }
+  const fieldSelector = 'input:not([type=hidden]),select,textarea';
+  document.querySelector('.app main')?.querySelectorAll(fieldSelector).forEach(prepareField);
   document.querySelectorAll('.app table.table').forEach(prepareTable);
   const tableObserver = new MutationObserver(records => {
     records.forEach(record => record.addedNodes.forEach(node => {
       if (!(node instanceof Element)) return;
+      if (node.matches(fieldSelector)) prepareField(node);
+      node.querySelectorAll(fieldSelector).forEach(prepareField);
       if (node.matches('table.table')) prepareTable(node);
       node.querySelectorAll?.('table.table').forEach(prepareTable);
     }));

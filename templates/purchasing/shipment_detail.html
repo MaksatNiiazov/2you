@@ -2,8 +2,9 @@
 {% load static l10n %}
 {% block extra_head %}
 {% if can_edit_lines %}
-    <link rel="stylesheet" href="{% static 'shipment-picker.css' %}?v=1" />
-    <script src="{% static 'shipment-picker.js' %}?v=1" defer></script>
+    {% include "catalog/_editor_assets.html" %}
+    <link rel="stylesheet" href="{% static 'shipment-picker.css' %}?v=2" />
+    <script src="{% static 'shipment-picker.js' %}?v=2" defer></script>
 {% endif %}
 {% endblock %}
 {% block title %}Поступление{% endblock %}
@@ -120,7 +121,7 @@
                     <tr>
                         {% if can_print_labels %}
                         <td>
-                            <input type="checkbox" name="selected" value="{{ line.variant.barcode }}" />
+                            <input type="checkbox" name="selected" aria-label="Выбрать для печати · {{ line.variant.product.name }} · {{ line.variant.size.name }}" value="{{ line.variant.barcode }}" />
                             <input type="hidden" name="qty_{{ line.variant.barcode }}" value="{{ line.qty }}" />
                         </td>
                         {% endif %}
@@ -128,13 +129,13 @@
                         <td>{{ line.variant.barcode }}</td>
                         <td>
                             {% if can_edit_lines %}
-                            <input type="number" class="table-input" form="line-edit-{{ line.id }}" name="qty" value="{{ line.qty }}" min="1" step="1" />
+                            <input type="number" class="table-input" form="line-edit-{{ line.id }}" name="qty" aria-label="Количество · {{ line.variant.product.name }} · {{ line.variant.size.name }}" value="{{ line.qty }}" min="1" step="1" />
                             {% else %}{{ line.qty }}{% endif %}
                         </td>
                         {% if can_view_purchase_price %}
                         <td>
                             {% if can_edit_lines and can_edit_purchase_price %}
-                            <input type="number" class="table-input" form="line-edit-{{ line.id }}" name="purchase_price" value="{% if line.purchase_price is not None %}{{ line.purchase_price|unlocalize }}{% endif %}" min="0" step="0.01" placeholder="-" />
+                            <input type="number" class="table-input" form="line-edit-{{ line.id }}" name="purchase_price" aria-label="Цена закупки · {{ line.variant.product.name }} · {{ line.variant.size.name }}" value="{% if line.purchase_price is not None %}{{ line.purchase_price|unlocalize }}{% endif %}" min="0" step="0.01" placeholder="-" />
                             {% else %}{% if line.purchase_price is not None %}{{ line.purchase_price }}{% else %}-{% endif %}{% endif %}
                         </td>
                         <td>{% if line.line_total is not None %}{{ line.line_total|floatformat:2 }}{% else %}-{% endif %}</td>
@@ -180,7 +181,7 @@
                 <input type="hidden" name="product_id" id="create-variant-product" />
                 <input type="hidden" name="q" id="create-variant-query" />
                 <div class="grid four">
-                    <div class="field"><label for="create-variant-color-ids">Цвета (можно несколько)</label><select name="color_ids" id="create-variant-color-ids" multiple size="4">{% for color in colors_for_variant %}<option value="{{ color.id }}">{{ color.name }}</option>{% endfor %}</select><span class="help-text">Ctrl (Windows) или ⌘ (Mac) + клик.</span></div>
+                    <div class="field"><label for="create-variant-color-ids">Цвета (можно несколько)</label><select name="color_ids" id="create-variant-color-ids" multiple size="4">{% for color in colors_for_variant %}<option value="{{ color.id }}">{{ color.name }}</option>{% endfor %}</select></div>
                     <div class="field"><label for="create-variant-print-pattern-id">Принт</label><select name="print_pattern_id" id="create-variant-print-pattern-id"><option value="">Без принта</option>{% for pattern in prints_for_variant %}<option value="{{ pattern.id }}">{{ pattern.name }}</option>{% endfor %}</select></div>
                     <div class="field"><label for="create-variant-size-id">Размер</label><select name="size_id" id="create-variant-size-id" required><option value="">Выберите размер</option>{% for size in sizes_for_variant %}<option value="{{ size.id }}">{{ size.name }}</option>{% endfor %}</select></div>
                     <div class="field"><label for="create-variant-sell-price">Цена продажи</label><input type="number" name="sell_price" id="create-variant-sell-price" min="0" step="0.01" required /></div>
@@ -195,12 +196,12 @@
 </div>
 {% endif %}
 {% if can_create_product %}
-<div class="modal {% if product_form and product_form.errors or product_form and product_form.non_field_errors %}{% else %}is-hidden{% endif %}" id="shipment-create-product-modal" aria-hidden="{% if product_form and product_form.errors or product_form and product_form.non_field_errors %}false{% else %}true{% endif %}">
+<div class="modal {% if product_form.is_bound %}{% else %}is-hidden{% endif %}" id="shipment-create-product-modal" role="dialog" aria-modal="true" aria-labelledby="product-modal-title" aria-hidden="{% if product_form.is_bound %}false{% else %}true{% endif %}">
     <div class="modal-backdrop" data-modal-close="true"></div>
     <div class="modal-dialog">
         <div class="card">
             <div class="card-header">
-                <div><h3>Создать новый товар и добавить в поставку</h3><div class="help-text">Используйте, если товара еще нет в каталоге.</div></div>
+                <div><h3 id="product-modal-title">Новый товар</h3><div class="help-text">Используйте, если товара еще нет в каталоге.</div></div>
                 <button class="btn btn-secondary btn-xs" type="button" data-modal-close="true">Закрыть</button>
             </div>
             <form method="post" action="{% url 'purchasing:create_product' store.id shipment.id %}" enctype="multipart/form-data" class="form mt-12">
@@ -230,32 +231,7 @@
                 <div class="mt-16">
                     <h3>Варианты и количество</h3>
                     {% if variant_formset.non_form_errors %}<div class="message error">{{ variant_formset.non_form_errors }}</div>{% endif %}
-                    {{ variant_formset.management_form }}
-                    <div id="variants-container">
-                        {% for form in variant_formset.forms %}
-                        <div class="grid six variant-row">
-                            <div class="field"><label>Цвета (можно несколько)</label>{{ form.colors }}<span class="help-text">Ctrl (Windows) или ⌘ (Mac) + клик.</span></div>
-                            <div class="field"><label>Принт</label>{{ form.print_pattern }}</div>
-                            <div class="field"><label>Размер</label>{{ form.size }}</div>
-                            <div class="field"><label>Цена продажи</label>{{ form.sell_price }}</div>
-                            {% if can_edit_purchase_price %}<div class="field"><label>Цена закупки</label>{{ form.purchase_price }}</div>{% endif %}
-                            <div class="field"><label>Кол-во</label>{{ form.qty }}</div>
-                            <div class="field"><label>Удалить</label>{{ form.DELETE }}</div>
-                        </div>
-                        {% endfor %}
-                    </div>
-                    <button class="btn btn-secondary" type="button" onclick="addFormRow('variants', 'variants-container', 'variants-empty')">Добавить вариант</button>
-                    <template id="variants-empty">
-                        <div class="grid six variant-row">
-                            <div class="field"><label>Цвета (можно несколько)</label>{{ variant_formset.empty_form.colors }}<span class="help-text">Ctrl (Windows) или ⌘ (Mac) + клик.</span></div>
-                            <div class="field"><label>Принт</label>{{ variant_formset.empty_form.print_pattern }}</div>
-                            <div class="field"><label>Размер</label>{{ variant_formset.empty_form.size }}</div>
-                            <div class="field"><label>Цена продажи</label>{{ variant_formset.empty_form.sell_price }}</div>
-                            {% if can_edit_purchase_price %}<div class="field"><label>Цена закупки</label>{{ variant_formset.empty_form.purchase_price }}</div>{% endif %}
-                            <div class="field"><label>Кол-во</label>{{ variant_formset.empty_form.qty }}</div>
-                            <div class="field"><label>Удалить</label>{{ variant_formset.empty_form.DELETE }}</div>
-                        </div>
-                    </template>
+                    {% include "catalog/_variant_formset.html" with receiving=True can_edit_purchase=can_edit_purchase_price %}
                 </div>
 
                 <div class="mt-16">
@@ -264,10 +240,10 @@
                         {{ color_formset.management_form }}
                         <div id="colors-container">
                             {% for form in color_formset.forms %}
-                            <div class="grid three color-row"><div class="field"><label>Цвет</label>{{ form.color }}</div><div class="field"><label>Изображения</label>{{ form.images }}</div><div class="field"><label>Удалить</label>{{ form.DELETE }}</div></div>
+                            <div class="grid three color-row"><div class="field"><label>Цвет</label>{{ form.color }}{{ form.color.errors }}</div><div class="field"><label>Изображения</label>{{ form.images }}{{ form.images.errors }}</div><div class="field"><label>Удалить</label>{{ form.DELETE }}</div></div>
                             {% endfor %}
                         </div>
-                        <button class="btn btn-secondary" type="button" onclick="addFormRow('colors', 'colors-container', 'colors-empty')">Добавить набор</button>
+                        <button class="btn btn-secondary" type="button" id="add-color-row">Добавить набор</button>
                         <template id="colors-empty"><div class="grid three color-row"><div class="field"><label>Цвет</label>{{ color_formset.empty_form.color }}</div><div class="field"><label>Изображения</label>{{ color_formset.empty_form.images }}</div><div class="field"><label>Удалить</label>{{ color_formset.empty_form.DELETE }}</div></div></template>
                     {% else %}
                         <p class="help-text">Нет прав на управление изображениями.</p>
@@ -281,18 +257,8 @@
 </div>
 {% endif %}
 
+{% if can_add_variant or can_create_product %}{% include "catalog/_color_dialog.html" %}{% endif %}
 <script>
-function addFormRow(prefix, containerId, templateId) {
-    const totalInput = document.querySelector(`input[name='${prefix}-TOTAL_FORMS']`);
-    const total = parseInt(totalInput.value, 10);
-    const template = document.getElementById(templateId);
-    const html = template.innerHTML.replace(/__prefix__/g, total);
-    const wrapper = document.createElement('div');
-    wrapper.innerHTML = html.trim();
-    document.getElementById(containerId).appendChild(wrapper.firstElementChild);
-    totalInput.value = total + 1;
-}
-
 (function () {
     const selectAll = document.getElementById('shipment-select-all');
     if (!selectAll) return;

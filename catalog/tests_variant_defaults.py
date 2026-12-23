@@ -42,7 +42,8 @@ class VariantDefaultsTests(TestCase):
             variants=[self.variant],
             can_edit_purchase=True,
         )
-        new_form = formset.forms[-1]
+        self.assertEqual(len(formset.forms), 1)
+        new_form = formset.empty_form
 
         self.assertEqual(new_form["sell_price"].value(), Decimal("3890.00"))
         self.assertEqual(new_form["purchase_price"].value(), Decimal("1750.00"))
@@ -70,6 +71,48 @@ class VariantDefaultsTests(TestCase):
             can_edit_purchase=True,
         )
         self.assertTrue(submitted.is_valid(), submitted.errors)
+
+    def test_extra_variant_errors_point_to_size_and_keep_selected_colors(self):
+        data = {
+            "variants-TOTAL_FORMS": "2", "variants-INITIAL_FORMS": "1",
+            "variants-0-variant_id": self.variant.id, "variants-0-colors": [self.color.pk],
+            "variants-0-size": self.size.id, "variants-0-sell_price": "3890.00",
+            "variants-1-new_row": "1", "variants-1-sell_price": "3890.00",
+        }
+        for colors, size in (([], ""), ([str(self.color.pk)], str(self.size.pk))):
+            with self.subTest(colors=colors, size=size):
+                formset = build_variant_edit_formset(
+                    business=self.business, variants=[self.variant],
+                    data={**data, "variants-1-colors": colors, "variants-1-size": size},
+                )
+                self.assertFalse(formset.is_valid())
+                self.assertIn("size", formset.forms[1].errors)
+                self.assertEqual(formset.forms[1]["colors"].value(), colors)
+
+    def test_edit_form_links_fields_and_handles_multiple_colors(self):
+        self.client.force_login(self.user)
+        url = reverse("catalog:product_edit", args=[self.store.pk, self.product.pk])
+        page = self.client.get(url)
+        self.assertContains(page, f'id="variant-{self.variant.pk}"')
+        self.assertContains(page, 'for="id_variants-0-sell_price"')
+        self.assertContains(page, 'id="color-picker"')
+        self.assertNotContains(page, 'id="id_variants-1-size"')
+        response = self.client.post(url, {
+            "name": self.product.name,
+            "variants-TOTAL_FORMS": "1", "variants-INITIAL_FORMS": "1",
+            "variants-0-variant_id": self.variant.pk,
+            "variants-0-colors": [self.color.pk, self.other_color.pk],
+            "variants-0-size": self.size.pk, "variants-0-is_active": "on",
+            "variants-0-sell_price": "2999.50", "variants-0-purchase_price": "1700.75",
+            "colors-TOTAL_FORMS": "0", "colors-INITIAL_FORMS": "0",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.variant.refresh_from_db()
+        self.assertEqual({color.pk for color in self.variant.color_components}, {self.color.pk, self.other_color.pk})
+        self.assertEqual(self.variant.sell_price, Decimal("2999.50"))
+        self.assertEqual(self.variant.purchase_price, Decimal("1700.75"))
+        self.assertEqual(self.variant.barcode, "000000000005")
+        self.assertEqual(self.product.variants.count(), 1)
 
     def test_new_variants_get_generated_barcode_and_purchase_price_is_opt_in(self):
         product, variants = create_product_with_variants(

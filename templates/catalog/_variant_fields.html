@@ -1,0 +1,55 @@
+<fieldset class="variant-entry"{% if editing and form.variant_id.value %} id="variant-{{ form.variant_id.value }}"{% endif %}>
+    <legend class="variant-legend">{% if form.variant_id.value %}Вариант {{ number }}{% else %}Новый вариант{% endif %}</legend>
+    {{ form.variant_id }}
+    {% if editing and not form.variant_id.value %}<input type="hidden" name="{{ form.prefix }}-new_row" value="1">{% endif %}
+    <div class="variant-head">
+        <div class="variant-identity">
+            <strong>{% if form.variant_id.value %}Вариант {{ number }}{% else %}Новый вариант{% endif %}</strong>
+            {% if form.variant_id.value %}
+                <span class="variant-target">Выбран</span>
+                <div class="variant-code">
+                    <label for="{{ form.barcode.id_for_label }}">Штрихкод</label>
+                    {{ form.barcode }}
+                </div>
+            {% endif %}
+        </div>
+        <div class="variant-switches">
+            {% if editing and form.variant_id.value %}<label>{{ form.is_active }} Активен</label>{% endif %}
+            <label class="variant-remove">{{ form.DELETE }} {% if form.variant_id.value %}Удалить{% else %}Убрать{% endif %}</label>
+        </div>
+    </div>
+    {{ form.non_field_errors }}{{ form.variant_id.errors }}{{ form.barcode.errors }}
+    <div class="variant-inputs">
+        <div class="field variant-colors">
+            <label for="{{ form.colors.id_for_label }}">Цвета</label>
+            {{ form.colors }}{{ form.colors.errors }}
+        </div>
+        <div class="field">
+            <label for="{{ form.print_pattern.id_for_label }}">Принт</label>
+            {{ form.print_pattern }}{{ form.print_pattern.errors }}
+        </div>
+        <div class="field">
+            <label for="{{ form.size.id_for_label }}">Размер</label>
+            {{ form.size }}{{ form.size.errors }}
+        </div>
+        <div class="field">
+            <label for="{{ form.sell_price.id_for_label }}">Цена продажи</label>
+            {{ form.sell_price }}{{ form.sell_price.errors }}
+        </div>
+        {% if can_edit_purchase %}
+            <div class="field">
+                <label for="{{ form.purchase_price.id_for_label }}">Цена закупки</label>
+                {{ form.purchase_price }}{{ form.purchase_price.errors }}
+            </div>
+        {% elif editing and can_view_purchase %}
+            <div class="field"><span>Цена закупки</span><strong>{{ form.initial.purchase_price|default_if_none:"—" }}</strong></div>
+        {% endif %}
+        {% if receiving %}
+            <div class="field">
+                <label for="{{ form.qty.id_for_label }}">Количество</label>
+                {{ form.qty }}{{ form.qty.errors }}
+            </div>
+        {% endif %}
+    </div>
+    <div class="variant-removal-note">Вариант будет убран при сохранении. Снимите отметку, чтобы оставить его.</div>
+</fieldset>

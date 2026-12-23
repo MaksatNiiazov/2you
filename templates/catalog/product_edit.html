@@ -1,23 +1,20 @@
 {% extends "base.html" %}
+{% block extra_head %}{% include "catalog/_editor_assets.html" %}{% endblock %}
 {% block title %}Редактирование товара{% endblock %}
 {% block page_title %}Редактирование — {{ product.name }}{% endblock %}
 {% block page_subtitle %}{{ store.name }}{% endblock %}
 
 {% block content %}
-<form method="post" enctype="multipart/form-data" class="form" id="product-edit-form">
+<form method="post" enctype="multipart/form-data" class="form product-editor" id="product-edit-form">
     {% csrf_token %}
+    <div class="editor-toolbar">
+        <strong>{{ product.name }}</strong>
+        <a class="btn btn-secondary" href="{% url 'catalog:product_detail' store.id product.id %}">Отмена</a>
+        <button class="btn" type="submit">Сохранить</button>
+    </div>
 
     <div class="card">
-        <div class="card-header">
-            <div>
-                <h3>Данные товара</h3>
-                <div class="help-text">Изменения применятся после сохранения.</div>
-            </div>
-            <div class="card-actions">
-                <button class="btn" type="submit">Сохранить</button>
-                <a class="btn btn-secondary" href="{% url 'catalog:product_detail' store.id product.id %}">Отмена</a>
-            </div>
-        </div>
+        <h3>Данные товара</h3>
         {% if can_manage_product %}
             {% if product_form.non_field_errors %}
                 <div class="message error">{{ product_form.non_field_errors }}</div>
@@ -29,11 +26,11 @@
                 <div>
                     <div class="field">
                         <label>Название</label>
-                        {{ product_form.name }}
+                        {{ product_form.name }}{{ product_form.name.errors }}
                     </div>
                     <div class="field">
                         <label>Описание</label>
-                        {{ product_form.description }}
+                        {{ product_form.description }}{{ product_form.description.errors }}
                     </div>
                 </div>
                 {% if can_set_owner or can_view_owner %}
@@ -41,7 +38,7 @@
                         {% if can_set_owner %}
                             <div class="field">
                                 <label>Владелец (админ)</label>
-                                {{ product_form.owner_admin }}
+                                {{ product_form.owner_admin }}{{ product_form.owner_admin.errors }}
                             </div>
                         {% else %}
                             <div class="field">
@@ -69,7 +66,7 @@
         {% endif %}
     </div>
 
-    <div class="card">
+    <div class="card" id="product-images">
         <h3>Изображения товара</h3>
         {% if can_manage_images %}
             {% if product_images %}
@@ -107,87 +104,11 @@
             {% if variant_formset.total_error_count %}
                 <div class="message error">Проверьте данные вариантов.</div>
             {% endif %}
-            {{ variant_formset.management_form }}
-            <div id="variants-container">
-                <table class="table">
-                <thead>
-                    <tr>
-                        <th>Цвета</th>
-                        <th>Принт</th>
-                        <th>Размер</th>
-                        <th>Штрихкод <span class="variant-column-note">автоматически</span></th>
-                        <th>Цена продажи</th>
-                        {% if can_view_purchase %}
-                            <th>Цена закупки</th>
-                        {% endif %}
-                        <th>Активен</th>
-                        <th>Удалить</th>
-                    </tr>
-                </thead>
-                <tbody id="variants-body">
-                    {% for form in variant_formset.forms %}
-                        <tr id="variant-{{ form.variant_id.value }}">
-                            <td>
-                                {{ form.variant_id }}
-                                {{ form.colors }}
-                            </td>
-                            <td>{{ form.print_pattern }}</td>
-                            <td>{{ form.size }}</td>
-                            <td>{{ form.barcode }}</td>
-                            <td>{{ form.sell_price }}</td>
-                            {% if can_view_purchase %}
-                                <td>{% if can_edit_purchase %}{{ form.purchase_price }}{% else %}{{ form.initial.purchase_price|default:"—" }}{% endif %}</td>
-                            {% endif %}
-                            <td>
-                                <label>
-                                    {{ form.is_active }}
-                                    Активен
-                                </label>
-                            </td>
-                            <td>
-                                <label>
-                                    {{ form.DELETE }}
-                                    Удалить
-                                </label>
-                            </td>
-                        </tr>
-                    {% endfor %}
-                </tbody>
-                </table>
-            </div>
-                <button class="btn btn-secondary" type="button" onclick="addFormRow('variants', 'variants-body', 'variants-empty')">Добавить вариант</button>
-            <p class="help-text">У нового варианта штрихкод создастся автоматически, а цены скопируются из первого варианта. Удаление возможно только при нулевом остатке.</p>
-            <p class="help-text">Для сочетания выберите несколько цветов через Ctrl (Windows) или ⌘ (Mac). Принт задаётся отдельно.</p>
-            <template id="variants-empty">
-                <tr>
-                    <td>
-                        {{ variant_formset.empty_form.variant_id }}
-                        {{ variant_formset.empty_form.colors }}
-                    </td>
-                    <td>{{ variant_formset.empty_form.print_pattern }}</td>
-                    <td>{{ variant_formset.empty_form.size }}</td>
-                    <td>{{ variant_formset.empty_form.barcode }}<span class="variant-barcode-help">Создастся при сохранении</span></td>
-                    <td>{{ variant_formset.empty_form.sell_price }}</td>
-                    {% if can_view_purchase %}
-                        {% if can_edit_purchase %}<td>{{ variant_formset.empty_form.purchase_price }}</td>{% else %}<td>—</td>{% endif %}
-                    {% endif %}
-                    <td>
-                        <label>
-                            {{ variant_formset.empty_form.is_active }}
-                            Активен
-                        </label>
-                    </td>
-                    <td>
-                        <label>
-                            {{ variant_formset.empty_form.DELETE }}
-                            Удалить
-                        </label>
-                    </td>
-                </tr>
-            </template>
+            {% include "catalog/_variant_formset.html" with editing=True %}
+            <p class="help-text">Новый вариант получит штрихкод при сохранении. Удалить можно только вариант с нулевым остатком.</p>
         {% else %}
             <p class="help-text">Нет прав на редактирование вариантов.</p>
-            <table class="table">
+            <div class="table-wrap"><table class="table">
                 <thead>
                     <tr>
                         <th>Цвета</th>
@@ -203,7 +124,7 @@
                 </thead>
                 <tbody>
                     {% for variant in variants %}
-                        <tr>
+                        <tr id="variant-{{ variant.pk }}">
                             <td>{{ variant.color_label }}</td>
                             <td>{{ variant.print_label|default:"—" }}</td>
                             <td>{{ variant.size.name }}</td>
@@ -222,7 +143,7 @@
                         </tr>
                     {% endfor %}
                 </tbody>
-            </table>
+            </table></div>
         {% endif %}
     </div>
 
@@ -261,11 +182,11 @@
                         <div class="grid three color-row">
                             <div class="field">
                                 <label>Цвет</label>
-                                {{ form.color }}
+                                {{ form.color }}{{ form.color.errors }}
                             </div>
                             <div class="field">
                                 <label>Изображения</label>
-                                {{ form.images }}
+                                {{ form.images }}{{ form.images.errors }}
                             </div>
                             <div class="field">
                                 <label>Удалить</label>
@@ -274,7 +195,7 @@
                         </div>
                     {% endfor %}
                 </div>
-                <button class="btn btn-secondary" type="button" onclick="addFormRow('colors', 'colors-container', 'colors-empty')">Добавить набор</button>
+                <button class="btn btn-secondary" type="button" id="add-color-row">Добавить набор</button>
                 <template id="colors-empty">
                     <div class="grid three color-row">
                         <div class="field">
@@ -298,48 +219,9 @@
     </div>
 </form>
 
+{% include "catalog/_color_dialog.html" %}
 <script>
     (function () {
-        function addFormRow(prefix, containerId, templateId) {
-            const totalInput = document.querySelector(`input[name='${prefix}-TOTAL_FORMS']`);
-            if (!totalInput) {
-                return;
-            }
-            const total = parseInt(totalInput.value, 10);
-            const template = document.getElementById(templateId);
-            if (!template) {
-                return;
-            }
-            const html = template.innerHTML.replace(/__prefix__/g, total);
-            const wrapper = document.createElement('tbody');
-            wrapper.innerHTML = html.trim();
-            const target = document.getElementById(containerId);
-            if (!target) {
-                return;
-            }
-            target.appendChild(wrapper.firstElementChild);
-            if (prefix === 'variants') {
-                const newRow = target.lastElementChild;
-                const sourceRow = Array.from(target.querySelectorAll('tr')).find((row) => {
-                    if (row === newRow) return false;
-                    const deleted = row.querySelector('input[name$="DELETE"]');
-                    const color = row.querySelector('select[name$="color"]');
-                    const price = row.querySelector('input[name$="sell_price"]');
-                    return (!deleted || !deleted.checked) && color && color.value && price && price.value;
-                });
-                if (sourceRow) {
-                    const sourceSell = sourceRow.querySelector('input[name$="sell_price"]');
-                    const newSell = newRow.querySelector('input[name$="sell_price"]');
-                    if (sourceSell && newSell) newSell.value = sourceSell.value;
-                    const sourcePurchase = sourceRow.querySelector('input[name$="purchase_price"]');
-                    const newPurchase = newRow.querySelector('input[name$="purchase_price"]');
-                    if (sourcePurchase && newPurchase) newPurchase.value = sourcePurchase.value;
-                }
-            }
-            totalInput.value = total + 1;
-        }
-        window.addFormRow = addFormRow;
-
         const form = document.getElementById('product-edit-form');
         if (!form) {
             return;
@@ -347,11 +229,11 @@
         form.addEventListener('submit', (event) => {
             const deletingImages = form.querySelectorAll('input[name="delete_product_image_ids"]:checked').length > 0
                 || form.querySelectorAll('input[name="delete_color_image_ids"]:checked').length > 0;
-            const deletingVariants = form.querySelectorAll('#variants-body input[name$="DELETE"]:checked').length > 0;
-            const deactivateVariants = Array.from(form.querySelectorAll('#variants-body input[name$="is_active"]'))
+            const deletingVariants = form.querySelectorAll('#variants-container [id^="variant-"] input[name$="DELETE"]:checked').length > 0;
+            const deactivateVariants = Array.from(form.querySelectorAll('#variants-container input[name$="is_active"]'))
                 .some((input) => input.defaultChecked && !input.checked);
             if (deletingImages || deletingVariants || deactivateVariants) {
-                const confirmed = window.confirm('Подтвердить удаление/деактивацию?');
+                const confirmed = window.confirm('Сохранить изменения, включая удаление или отключение отмеченных позиций?');
                 if (!confirmed) {
                     event.preventDefault();
                 }

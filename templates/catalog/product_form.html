@@ -1,11 +1,17 @@
 ﻿{% extends "base.html" %}
+{% block extra_head %}{% include "catalog/_editor_assets.html" %}{% endblock %}
 {% block title %}Создать товар{% endblock %}
 {% block page_title %}Создать товар{% endblock %}
 {% block page_subtitle %}Товар и варианты в одном потоке{% endblock %}
 
 {% block content %}
-<form method="post" enctype="multipart/form-data" class="form">
+<form method="post" enctype="multipart/form-data" class="form product-editor">
     {% csrf_token %}
+    <div class="editor-toolbar">
+        <strong>Новый товар</strong>
+        <a class="btn btn-secondary" href="{% url 'catalog:list' %}">Отмена</a>
+        <button class="btn" type="submit">Сохранить</button>
+    </div>
 
     <div class="grid two">
         <div class="card">
@@ -70,75 +76,10 @@
         {% if variant_formset.non_form_errors %}
             <div class="message error">{{ variant_formset.non_form_errors }}</div>
         {% endif %}
-        {% if variant_formset.errors %}
+        {% if variant_formset.total_error_count %}
             <div class="message error">Проверьте данные вариантов.</div>
         {% endif %}
-        {{ variant_formset.management_form }}
-        <div id="variants-container">
-            {% for form in variant_formset.forms %}
-                <div class="grid {% if can_edit_purchase %}six{% else %}five{% endif %} variant-row">
-                    <div class="field">
-                        <label>Цвета (можно несколько)</label>
-                        {{ form.colors }}
-                    <span class="help-text">Выберите несколько цветов через Ctrl (Windows) или ⌘ (Mac).</span>
-                    </div>
-                    <div class="field">
-                        <label>Принт</label>
-                        {{ form.print_pattern }}
-                    </div>
-                    <div class="field">
-                        <label>Размер</label>
-                        {{ form.size }}
-                    </div>
-                    <div class="field">
-                        <label>Цена продажи</label>
-                        {{ form.sell_price }}
-                    </div>
-                    {% if can_edit_purchase %}
-                        <div class="field">
-                            <label>Цена закупки</label>
-                            {{ form.purchase_price }}
-                        </div>
-                    {% endif %}
-                    <div class="field">
-                        <label>Удалить</label>
-                        {{ form.DELETE }}
-                    </div>
-                </div>
-            {% endfor %}
-        </div>
-        <button class="btn btn-secondary" type="button" onclick="addFormRow('variants', 'variants-container', 'variants-empty')">Добавить вариант</button>
-        <template id="variants-empty">
-            <div class="grid {% if can_edit_purchase %}six{% else %}five{% endif %} variant-row">
-                <div class="field">
-                    <label>Цвета (можно несколько)</label>
-                    {{ variant_formset.empty_form.colors }}
-                    <span class="help-text">Выберите несколько цветов через Ctrl (Windows) или ⌘ (Mac).</span>
-                </div>
-                <div class="field">
-                    <label>Принт</label>
-                    {{ variant_formset.empty_form.print_pattern }}
-                </div>
-                <div class="field">
-                    <label>Размер</label>
-                    {{ variant_formset.empty_form.size }}
-                </div>
-                <div class="field">
-                    <label>Цена продажи</label>
-                    {{ variant_formset.empty_form.sell_price }}
-                </div>
-                {% if can_edit_purchase %}
-                    <div class="field">
-                        <label>Цена закупки</label>
-                        {{ variant_formset.empty_form.purchase_price }}
-                    </div>
-                {% endif %}
-                <div class="field">
-                    <label>Удалить</label>
-                    {{ variant_formset.empty_form.DELETE }}
-                </div>
-            </div>
-        </template>
+        {% include "catalog/_variant_formset.html" %}
         <p class="help-text">Штрихкод для каждого варианта создается автоматически.</p>
     </div>
 
@@ -151,11 +92,11 @@
                     <div class="grid three color-row">
                         <div class="field">
                             <label>Цвет</label>
-                            {{ form.color }}
+                            {{ form.color }}{{ form.color.errors }}
                         </div>
                         <div class="field">
                             <label>Изображения</label>
-                            {{ form.images }}
+                            {{ form.images }}{{ form.images.errors }}
                             <div class="image-preview" data-preview-for="{{ form.images.id_for_label }}"></div>
                         </div>
                         <div class="field">
@@ -165,7 +106,7 @@
                     </div>
                 {% endfor %}
             </div>
-            <button class="btn btn-secondary" type="button" onclick="addFormRow('colors', 'colors-container', 'colors-empty')">Добавить набор</button>
+            <button class="btn btn-secondary" type="button" id="add-color-row">Добавить набор</button>
             <template id="colors-empty">
                 <div class="grid three color-row">
                     <div class="field">
@@ -188,23 +129,11 @@
         {% endif %}
     </div>
 
-    <div class="card-actions">
-        <button class="btn" type="submit">Сохранить</button>
-    </div>
+
 </form>
 
+{% include "catalog/_color_dialog.html" %}
 <script>
-    function addFormRow(prefix, containerId, templateId) {
-        const totalInput = document.querySelector(`input[name='${prefix}-TOTAL_FORMS']`);
-        const total = parseInt(totalInput.value, 10);
-        const template = document.getElementById(templateId);
-        const html = template.innerHTML.replace(/__prefix__/g, total);
-        const wrapper = document.createElement('div');
-        wrapper.innerHTML = html.trim();
-        document.getElementById(containerId).appendChild(wrapper.firstElementChild);
-        totalInput.value = total + 1;
-    }
-
     function renderImagePreview(input) {
         if (!input || !input.id) {
             return;
