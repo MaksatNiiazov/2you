@@ -146,7 +146,7 @@ def session_lookup(request, store_id, session_id):
     query = request.GET.get("q", "").strip()
     results = []
     if query:
-        for variant in search_variants(store=store, query=query, limit=20, include_empty=True):
+        for variant in search_variants(store=store, query=query, limit=20):
             barcode_display = format_barcode_display(variant.barcode) or variant.barcode
             results.append(
                 {

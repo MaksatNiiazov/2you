@@ -104,7 +104,7 @@
                 {% if can_view_purchase %}
                     <th>Цена закупки</th>
                 {% endif %}
-                <th>Статус</th>
+                <th>Остаток</th>
                 <th>Действие</th>
             </tr>
         </thead>
@@ -120,10 +120,10 @@
                         <td>{{ variant.purchase_price|default:"—" }}</td>
                     {% endif %}
                     <td>
-                        {% if variant.is_active %}
-                            <span class="badge success">Активен</span>
+                        {% if variant.on_hand_qty %}
+                            <span class="badge success">{{ variant.on_hand_qty }} шт.</span>
                         {% else %}
-                            <span class="badge danger">Неактивен</span>
+                            <span class="badge danger">0 шт.</span>
                         {% endif %}
                     </td>
                     <td>

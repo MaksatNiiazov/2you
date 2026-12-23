@@ -27,7 +27,6 @@ from catalog.models import PriceTagTemplate, Product, ProductVariant
 from catalog.services import (
     lookup_price,
     search_price_catalog,
-    prefer_stocked_variants,
     create_price_tag_template,
     delete_price_tag_template,
     create_product_with_variants,
@@ -641,7 +640,7 @@ def catalog_list(request):
     if query:
         variants_qs = search_variants(store=selected_store, query=query, limit=None)
     else:
-        variants_qs = prefer_stocked_variants(ProductVariant.objects.filter(store=selected_store, is_active=True))
+        variants_qs = ProductVariant.objects.filter(store=selected_store, is_active=True)
 
     variants_qs = (
         apply_product_ownership_scope(
@@ -861,7 +860,7 @@ def product_detail(request, store_id, product_id):
         ),
         pk=product_id,
     )
-    variants_qs = prefer_stocked_variants(
+    variants_qs = (
         ProductVariant.objects.filter(store=store, product=product, is_active=True)
         .select_related("color", "print_pattern", "size")
         .prefetch_related("additional_colors")

@@ -5,7 +5,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 
 from accounts.services import users_with_permission
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Q
 from django.db.models.deletion import ProtectedError
 
 
@@ -1060,19 +1060,6 @@ def get_variant_by_barcode(barcode):
     raise NotFoundError("Variant not found for barcode")
 
 
-
-
-def prefer_stocked_variants(queryset, *, cart=None):
-    """Keep sold-out sizes only for products with no available size in this store."""
-    available = Q(on_hand_qty__gt=0)
-    for barcode, qty in (cart or {}).items():
-        available &= ~Q(barcode=barcode, on_hand_qty__lte=qty)
-    siblings = ProductVariant.objects.filter(
-        available, product_id=OuterRef("product_id"), store_id=OuterRef("store_id"), is_active=True,
-    )
-    return queryset.filter(available | ~Exists(siblings))
-
-
 def variant_search_filter(query, *, prefix=""):
     """Match variant fields directly or through a relation such as StockMovement.variant."""
     # SQLite's default LIKE does not fold Cyrillic case. Product.save normalizes name_search.
@@ -1082,7 +1069,7 @@ def variant_search_filter(query, *, prefix=""):
     return matches
 
 
-def search_variants(*, store, query, limit=20, cart=None, include_empty=False, receiving=False):
+def search_variants(*, store, query, limit=20):
     """
     Universal product lookup.
     Works for:
@@ -1093,7 +1080,7 @@ def search_variants(*, store, query, limit=20, cart=None, include_empty=False, r
     Rules:
     - Exact barcode match has absolute priority
     - Name search returns selectable list
-    - Search is store-scoped
+    - Search is store-scoped and includes active variants with zero stock
     """
 
     value = (query or "").strip()
@@ -1117,9 +1104,7 @@ def search_variants(*, store, query, limit=20, cart=None, include_empty=False, r
     for candidate in candidates:
         exact_barcode_qs = base_qs.filter(barcode__iexact=candidate)
         if exact_barcode_qs.exists():
-            if include_empty or receiving:
-                return exact_barcode_qs
-            return prefer_stocked_variants(exact_barcode_qs, cart=cart)
+            return exact_barcode_qs
 
     search_filter = variant_search_filter(value)
     for candidate in candidates:
@@ -1137,8 +1122,6 @@ def search_variants(*, store, query, limit=20, cart=None, include_empty=False, r
             "size__name",
         )
     )
-    if not include_empty:
-        qs = prefer_stocked_variants(qs, cart=cart)
     if limit:
         return qs[:limit]
     return qs

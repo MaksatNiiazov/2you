@@ -36,7 +36,7 @@ def dashboard_callback(request, context):
 
     pending_shipments = IncomingShipment.objects.filter(status__in=[IncomingShipment.Status.DRAFT, IncomingShipment.Status.SUBMITTED]).count()
     pending_telegram = TelegramOutbox.objects.filter(status=TelegramOutbox.Status.PENDING).count()
-    low_stock_qs = ProductVariant.objects.filter(is_active=True, on_hand_qty__gt=0, on_hand_qty__lte=low_stock_threshold)
+    low_stock_qs = ProductVariant.objects.filter(is_active=True, on_hand_qty__lte=low_stock_threshold)
     low_stock_count = low_stock_qs.count()
     low_stock_items = list(
         low_stock_qs.select_related("store", "product", "color", "print_pattern", "size")

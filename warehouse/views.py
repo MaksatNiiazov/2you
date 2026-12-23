@@ -9,7 +9,6 @@ from catalog.models import Product, ProductVariant
 from catalog.services import (
     format_barcode_display,
     get_variant_by_barcode,
-    prefer_stocked_variants,
     search_variants,
     variant_search_filter,
 )
@@ -172,7 +171,7 @@ def stock_overview(request, store_id):
     ).select_related("product", "color", "print_pattern", "size", "store").prefetch_related("additional_colors")
     if query:
         variants = variants.filter(variant_search_filter(query)).distinct()
-    variants = prefer_stocked_variants(variants).order_by(
+    variants = variants.order_by(
         "store__name",
         "product__name",
         "color__name",
