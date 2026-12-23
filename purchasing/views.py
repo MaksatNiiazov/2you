@@ -4,25 +4,26 @@ from decimal import Decimal, InvalidOperation
 from django.db.models import DecimalField, ExpressionWrapper, F, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from accounts.services import can_assign_product_owner, require_permission, user_has_permission
 from catalog.forms import ProductCreateForm, build_color_image_formset, build_variant_formset
-from catalog.models import Color, PrintPattern, Product, Size
+from catalog.models import Color, PrintPattern, Size
 from catalog.services import (
     create_product_with_variants,
-    create_variant,
-    format_barcode_display,
     get_variant_by_barcode,
-    search_variants,
 )
-from core.exceptions import BusinessMismatchError, ConflictError, PermissionDenied
+from core.exceptions import AlreadyProcessedError, BusinessMismatchError, ConflictError, PermissionDenied
 from core.models import Store
 from core.permissions import require_store_permission, user_has_store_permission
 from core.utils import build_page_window, paginate_queryset
+from purchasing.lookup import receiving_products, shipment_choices
 from purchasing.models import IncomingShipment, Supplier
-from purchasing.services import confirm_shipment, create_shipment, delete_shipment_line, upsert_shipment_line
+from purchasing.services import (
+    add_new_shipment_variant, confirm_shipment, create_shipment, delete_shipment_line, upsert_shipment_line,
+)
 
 
 def _parse_purchase_price(raw_value):
@@ -37,6 +38,19 @@ def _parse_purchase_price(raw_value):
     if price < 0:
         raise ValueError("Закупочная цена не может быть отрицательной")
     return price
+
+
+def _parse_id(value):
+    if value and value.isascii() and value.isdigit() and len(value) <= 18:
+        return int(value)
+    return None
+
+
+def _return_to_product(shipment, product_id, query):
+    return redirect(reverse(
+        "purchasing:detail", args=[shipment.store_id, shipment.pk],
+        query={"product": product_id, "q": query.strip()[:255]},
+    ))
 
 
 def _redirect_to_detail_with_next(request, store_id, shipment_id):
@@ -150,7 +164,7 @@ def shipment_detail(request, store_id, shipment_id):
     page_obj, page_size, page_sizes, query_params = paginate_queryset(request, lines_qs)
     page_numbers = build_page_window(page_obj)
     summary = lines_qs.aggregate(total_qty=Sum("qty"), total_cost=Sum("line_total"))
-    line_count = lines_qs.count()
+    line_count = page_obj.paginator.count
     total_qty = summary.get("total_qty") or 0
     total_cost = summary.get("total_cost") or Decimal("0")
     can_create_product = (
@@ -176,7 +190,7 @@ def shipment_detail(request, store_id, shipment_id):
         "catalog.purchase_price.view",
     )
     can_print_labels = user_has_store_permission(request.user, store, "catalog.price.manage")
-    if shipment.status == IncomingShipment.Status.CONFIRMED:
+    if not can_edit_lines:
         can_create_product = False
         can_add_variant = False
     can_manage_images = user_has_permission(request.user, store.business, "catalog.image.manage")
@@ -185,7 +199,15 @@ def shipment_detail(request, store_id, shipment_id):
     product_form = None
     variant_formset = None
     color_formset = None
-    products_for_variant = Product.objects.none()
+    selected_product = None
+    selected_id = _parse_id(request.GET.get("product"))
+    if can_edit_lines and selected_id:
+        choices = shipment_choices(
+            shipment=shipment, can_view_prices=can_view_purchase_price, can_add_variant=can_add_variant,
+            product_id=selected_id,
+        )
+        selected_product = next(iter(choices["results"]), None)
+
     colors_for_variant = Color.objects.none()
     prints_for_variant = PrintPattern.objects.none()
     sizes_for_variant = Size.objects.none()
@@ -206,7 +228,6 @@ def shipment_detail(request, store_id, shipment_id):
             business=store.business,
         )
     if can_add_variant:
-        products_for_variant = Product.objects.filter(business=store.business, is_active=True).order_by("name")
         colors_for_variant = Color.objects.filter(business=store.business, is_component=True).order_by("name")
         prints_for_variant = PrintPattern.objects.filter(business=store.business).order_by("name")
         sizes_for_variant = Size.objects.filter(business=store.business).order_by("sort_order", "name")
@@ -218,6 +239,8 @@ def shipment_detail(request, store_id, shipment_id):
             "store": store,
             "shipment": shipment,
             "lines": page_obj,
+            "selected_product": selected_product,
+            "search_query": request.GET.get("q", "").strip()[:255] if selected_product else "",
             "can_create_product": can_create_product,
             "can_edit_lines": can_edit_lines,
             "can_confirm": can_confirm,
@@ -239,7 +262,6 @@ def shipment_detail(request, store_id, shipment_id):
             "total_qty": total_qty,
             "total_cost": total_cost,
             "can_add_variant": can_add_variant,
-            "products_for_variant": products_for_variant,
             "colors_for_variant": colors_for_variant,
             "prints_for_variant": prints_for_variant,
             "sizes_for_variant": sizes_for_variant,
@@ -259,36 +281,18 @@ def shipment_lookup(request, store_id, shipment_id):
     ):
         raise PermissionDenied("Missing purchasing permissions")
 
-    query = request.GET.get("q", "").strip()
-    can_view_purchase_price = user_has_store_permission(request.user, store, "catalog.purchase_price.view") or user_has_store_permission(
-        request.user,
-        store,
-        "catalog.purchase_price.edit",
+    shipment = get_object_or_404(IncomingShipment, pk=shipment_id, store=store)
+    choices = shipment_choices(
+        shipment=shipment, query=request.GET.get("q", "").strip()[:255],
+        can_view_prices=any(user_has_store_permission(request.user, store, code) for code in (
+            "catalog.purchase_price.view", "catalog.purchase_price.edit",
+        )),
+        can_add_variant=(
+            user_has_store_permission(request.user, store, "catalog.variant.manage")
+            and user_has_permission(request.user, store.business, "catalog.edit_products")
+        ),
     )
-    results = []
-    if query:
-        variants = search_variants(store=store, query=query, limit=None).filter(product__is_active=True)[:20]
-        for variant in variants:
-            barcode_display = format_barcode_display(variant.barcode) or variant.barcode
-            results.append(
-                {
-                    "id": variant.id,
-                    "product_id": variant.product_id,
-                    "product": variant.product.name,
-                    "color": variant.color_label,
-                    "print": variant.print_label,
-                    "size": variant.size.name,
-                    "barcode": variant.barcode,
-                    "barcode_display": barcode_display,
-                    "stock": variant.on_hand_qty,
-                    "purchase_price": (
-                        str(variant.purchase_price) if can_view_purchase_price and variant.purchase_price is not None else ""
-                    ),
-                    "sell_price": str(variant.sell_price),
-                }
-            )
-
-    return JsonResponse({"results": results})
+    return JsonResponse(choices, headers={"Cache-Control": "no-store"})
 
 
 @login_required
@@ -382,7 +386,6 @@ def shipment_create_product(request, store_id, shipment_id):
                         user_has_store_permission(request.user, store, "catalog.variant.manage")
                         and user_has_permission(request.user, store.business, "catalog.edit_products")
                     ),
-                    "products_for_variant": Product.objects.filter(business=store.business, is_active=True).order_by("name"),
                     "colors_for_variant": Color.objects.filter(business=store.business, is_component=True).order_by("name"),
                     "prints_for_variant": PrintPattern.objects.filter(business=store.business).order_by("name"),
                     "sizes_for_variant": Size.objects.filter(business=store.business).order_by("sort_order", "name"),
@@ -415,7 +418,7 @@ def shipment_create_product(request, store_id, shipment_id):
             qty_map.append(form.cleaned_data.get("qty") or 0)
 
         try:
-            _product, created_variants = create_product_with_variants(
+            product, created_variants = create_product_with_variants(
                 store=store,
                 name=product_form.cleaned_data["name"],
                 description=product_form.cleaned_data.get("description", ""),
@@ -436,7 +439,7 @@ def shipment_create_product(request, store_id, shipment_id):
                         actor=request.user,
                     )
             messages.success(request, "Товар создан и добавлен в поступление")
-            return redirect("purchasing:detail", store_id=store.id, shipment_id=shipment.id)
+            return _return_to_product(shipment, product.pk, product.name)
         except (BusinessMismatchError, ConflictError, ValueError) as exc:
             messages.error(request, str(exc))
 
@@ -467,7 +470,6 @@ def shipment_create_product(request, store_id, shipment_id):
                 user_has_store_permission(request.user, store, "catalog.variant.manage")
                 and user_has_permission(request.user, store.business, "catalog.edit_products")
             ),
-            "products_for_variant": Product.objects.filter(business=store.business, is_active=True).order_by("name"),
             "colors_for_variant": Color.objects.filter(business=store.business, is_component=True).order_by("name"),
             "prints_for_variant": PrintPattern.objects.filter(business=store.business).order_by("name"),
             "sizes_for_variant": Size.objects.filter(business=store.business).order_by("sort_order", "name"),
@@ -489,18 +491,23 @@ def shipment_create_variant(request, store_id, shipment_id):
         messages.error(request, "Поступление уже подтверждено")
         return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
 
-    product_id = request.POST.get("product_id")
-    color_ids = request.POST.getlist("color_ids")
+    product_id = _parse_id(request.POST.get("product_id"))
+    product = receiving_products(store, allow_empty=True).filter(pk=product_id).first()
+    if not product:
+        messages.error(request, "Выберите действующий товар этого магазина.")
+        return redirect("purchasing:detail", store_id=store.id, shipment_id=shipment.id)
+    back = _return_to_product(shipment, product.pk, request.POST.get("q") or product.name)
+    color_ids = request.POST.getlist("color_ids") or request.POST.getlist("color_id")
     print_pattern_id = request.POST.get("print_pattern_id")
     size_id = request.POST.get("size_id")
     sell_price_raw = (request.POST.get("sell_price") or "").strip()
     try:
         qty = int(request.POST.get("qty", "1"))
     except ValueError:
-        qty = 1
+        qty = 0
     if qty <= 0:
         messages.error(request, "Количество должно быть больше нуля")
-        return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
+        return back
 
     try:
         sell_price = Decimal(sell_price_raw.replace(",", "."))
@@ -508,7 +515,7 @@ def shipment_create_variant(request, store_id, shipment_id):
             raise ValueError
     except (InvalidOperation, ValueError):
         messages.error(request, "Некорректная цена продажи")
-        return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
+        return back
 
     can_edit_purchase_price = user_has_store_permission(request.user, store, "catalog.purchase_price.edit")
     purchase_price = None
@@ -517,43 +524,30 @@ def shipment_create_variant(request, store_id, shipment_id):
             purchase_price = _parse_purchase_price(request.POST.get("purchase_price"))
         except ValueError as exc:
             messages.error(request, str(exc))
-            return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
+            return back
 
-    product = Product.objects.filter(business=store.business, pk=product_id, is_active=True).first()
+    if not _parse_id(size_id) or (print_pattern_id and not _parse_id(print_pattern_id)) or not all(map(_parse_id, color_ids)):
+        messages.error(request, "Проверьте цвет, принт и размер.")
+        return back
     colors = list(Color.objects.filter(business=store.business, is_component=True, pk__in=color_ids).order_by("name"))
     print_pattern = PrintPattern.objects.filter(business=store.business, pk=print_pattern_id).first() if print_pattern_id else None
     size = Size.objects.filter(business=store.business, pk=size_id).first()
-    if not product or (color_ids and len(colors) != len(set(color_ids))) or not size:
+    if len(colors) != len(set(color_ids)) or not size:
         messages.error(request, "Выберите товар, доступные цвета и размер")
-        return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
+        return back
     if print_pattern_id and not print_pattern:
         messages.error(request, "Выберите принт из этого магазина")
-        return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
+        return back
 
     try:
-        variant = create_variant(
-            store=store,
-            product=product,
-            colors=colors,
-            print_pattern=print_pattern,
-            size=size,
-            sell_price=sell_price,
-            purchase_price=purchase_price if can_edit_purchase_price else None,
-            barcode=None,
-            actor=request.user,
-        )
-        upsert_shipment_line(
-            shipment=shipment,
-            variant=variant,
-            qty=qty,
-            purchase_price=purchase_price if can_edit_purchase_price else None,
-            actor=request.user,
+        add_new_shipment_variant(
+            shipment=shipment, product=product, colors=colors, print_pattern=print_pattern,
+            size=size, sell_price=sell_price, purchase_price=purchase_price, qty=qty, actor=request.user,
         )
         messages.success(request, "Новый вариант добавлен в поступление")
-    except (BusinessMismatchError, ConflictError, ValueError) as exc:
+    except (AlreadyProcessedError, BusinessMismatchError, ConflictError, ValueError) as exc:
         messages.error(request, str(exc))
-
-    return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
+    return back
 
 
 @login_required
@@ -599,6 +593,10 @@ def add_line(request, store_id, shipment_id):
         messages.error(request, "Товар неактивен и недоступен для поступления")
         return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
 
+    selected_id = _parse_id(request.POST.get("product_id"))
+    if request.POST.get("product_id") and selected_id != variant.product_id:
+        messages.error(request, "Выбранный вариант не относится к этому товару.")
+        return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
     try:
         existed = shipment.lines.filter(variant=variant).exists()
         upsert_shipment_line(
@@ -615,6 +613,8 @@ def add_line(request, store_id, shipment_id):
     except Exception as exc:
         messages.error(request, str(exc))
 
+    if selected_id:
+        return _return_to_product(shipment, selected_id, request.POST.get("q") or variant.product.name)
     return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
 
 

@@ -1,0 +1,48 @@
+#shipment-add-form .receipt-choices {
+    display: grid;
+    max-height: min(340px, 45dvh);
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+}
+.receipt-choices > button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 52px;
+    padding: 10px 14px;
+    color: var(--text);
+    text-align: left;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+}
+.receipt-choices > button + button {border-top: 1px solid var(--border)}
+.receipt-choices > button > span:first-child {flex: 1; min-width: 0; overflow-wrap: anywhere}
+.receipt-choices strong, .receipt-product-heading strong {display: block; font-size: 14px; overflow-wrap: anywhere}
+.receipt-choices small {display: block; color: var(--text-muted); font-size: 12px; margin-top: 3px}
+.receipt-choices > button:hover, .receipt-choices > button:focus-visible,
+.receipt-choices > button[aria-pressed=true] {background: var(--accent-soft)}
+.receipt-choices > button[aria-pressed=true] {box-shadow: inset 4px 0 var(--primary)}
+.receipt-choices > button:focus-visible {outline-offset: -3px}
+.receipt-choices > p {padding: 12px; margin: 0}
+.receipt-stock {text-align: right; font-size: 12px; font-weight: 600}
+.receipt-choices .receipt-added {color: var(--primary); font-weight: 700}
+.receipt-chevron {color: var(--primary); font-size: 22px}
+.receipt-product-heading {display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px}
+.receipt-product-heading > div {min-width: 0}
+.receipt-product-heading .purchase-clear-button {min-height: 28px; font-size: 12px}
+#shipment-quantity .purchase-form-hint {margin-top: 8px}
+#create-variant-name {overflow-wrap: anywhere; color: var(--primary)}
+#create-variant-form .grid.four {grid-template-columns: repeat(2,minmax(0,1fr))}
+#create-variant-form .grid.four > :first-child {grid-row: span 2}
+@media (max-width: 600px) {
+    #shipment-add-form .receipt-choices {max-height: min(300px, 45svh)}
+    .receipt-choices > button {padding: 10px; gap: 8px}
+    .receipt-product-heading .btn {width: auto; min-height: 42px}
+    #create-variant-form .grid.four {grid-template-columns: minmax(0,1fr)}
+    #create-variant-form .grid.four > :first-child {grid-row: auto}
+    #create-variant-form .btn {white-space: normal}
+}

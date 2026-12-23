@@ -23,6 +23,7 @@
     <script src="{% static 'mobile.js' %}?v=5" defer></script>
     <script src="{% static 'app.js' %}?v=20261209-design-audit-1" defer></script>
     <link rel="stylesheet" href="{% static 'scanner.css' %}?v=5">
+    {% block extra_head %}{% endblock %}
 </head>
 <body>
 <a class="skip-link" href="#main-content">Перейти к содержимому</a>

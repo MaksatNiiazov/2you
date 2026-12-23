@@ -3,10 +3,12 @@ from django.utils import timezone
 from django.core.exceptions import ValidationError
 from decimal import Decimal, InvalidOperation
 
+from accounts.services import require_permission
 from audit.services import log_action, record_stock_movement
 from core.exceptions import AlreadyProcessedError, BusinessMismatchError, ConflictError
+from core.permissions import user_has_store_permission
 from catalog.models import ProductVariant
-from catalog.services import update_purchase_price
+from catalog.services import create_variant, update_purchase_price
 from warehouse.services import require_stock_access, validate_warehouse, validate_variant, stock_quantity
 from .models import IncomingShipment, IncomingShipmentLine, Supplier
 
@@ -79,14 +81,35 @@ def upsert_shipment_line(*, shipment, variant, qty, purchase_price=None, actor=N
     variant = ProductVariant.objects.select_for_update().get(pk=variant.pk)
     validate_variant(shipment.store, variant)
     qty = stock_quantity(qty)
-    purchase_price = _price(purchase_price)
+    defaults = {"qty": qty}
+    if user_has_store_permission(actor, shipment.store, "catalog.purchase_price.edit"):
+        defaults["purchase_price"] = _price(purchase_price)
     line, _ = IncomingShipmentLine.objects.update_or_create(
         shipment=shipment,
         variant=variant,
-        defaults={"qty": qty, "purchase_price": purchase_price},
+        defaults=defaults,
     )
     log_action(actor, "purchase.line.upsert", line, after={"qty": qty})
     return line
+
+
+@transaction.atomic
+def add_new_shipment_variant(*, shipment, product, colors, print_pattern, size, sell_price, purchase_price, qty, actor):
+    """Create the catalog entry and its draft line together, without changing stock."""
+    shipment = _locked_shipment(shipment, actor)
+    require_permission(actor, shipment.store.business, "catalog.variant.manage")
+    require_permission(actor, shipment.store.business, "catalog.edit_products")
+    if purchase_price is not None:
+        require_permission(actor, shipment.store.business, "catalog.purchase_price.edit")
+    if not product.is_active:
+        raise ConflictError("Товар в архиве.")
+    variant = create_variant(
+        store=shipment.store, product=product, colors=colors, print_pattern=print_pattern,
+        size=size, sell_price=sell_price, purchase_price=purchase_price, actor=actor,
+    )
+    return upsert_shipment_line(
+        shipment=shipment, variant=variant, qty=qty, purchase_price=purchase_price, actor=actor,
+    )
 
 
 @transaction.atomic

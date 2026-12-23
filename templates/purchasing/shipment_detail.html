@@ -1,4 +1,11 @@
 ﻿{% extends "base.html" %}
+{% load static l10n %}
+{% block extra_head %}
+{% if can_edit_lines %}
+    <link rel="stylesheet" href="{% static 'shipment-picker.css' %}?v=1" />
+    <script src="{% static 'shipment-picker.js' %}?v=1" defer></script>
+{% endif %}
+{% endblock %}
 {% block title %}Поступление{% endblock %}
 {% block page_title %}Поступление #{{ shipment.id }}{% endblock %}
 {% block page_subtitle %}{{ store.name }}{% endblock %}
@@ -16,7 +23,7 @@
             <div class="purchase-step-copy">
                 <div class="purchase-eyebrow">Добавление товаров</div>
                 <h3 id="purchase-add-title">Найдите товар и укажите количество</h3>
-                <div class="help-text">Сканируйте штрихкод или начните вводить название.</div>
+                <div class="help-text">Выберите товар по названию или отсканируйте штрихкод варианта.</div>
             </div>
             {% if can_create_product %}<button class="btn btn-secondary purchase-create-product" type="button" id="open-create-product-modal">Создать товар</button>{% endif %}
         </div>
@@ -24,40 +31,38 @@
         {% if can_edit_lines %}
         <form method="post" action="{% url 'purchasing:add_line' store.id shipment.id %}" class="form" id="shipment-add-form" data-can-view-purchase="{% if can_view_purchase_price %}1{% else %}0{% endif %}">
             {% csrf_token %}
-            <input type="hidden" name="next" value="{{ request.get_full_path }}" />
+            <input type="hidden" name="next" value="{{ request.path }}" />
+            <input type="hidden" name="barcode" id="shipment-chosen-barcode" />
+            <input type="hidden" name="product_id" id="shipment-product-id" />
             <div class="field purchase-search-field">
                 <label for="shipment-barcode-input">Товар</label>
                 <div class="purchase-search-control">
                     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-                    <input type="text" name="barcode" autofocus required autocomplete="off" placeholder="Сканируйте штрихкод или введите название" data-lookup-url="{% url 'purchasing:lookup' store.id shipment.id %}" id="shipment-barcode-input" />
+                    <input type="search" name="q" {% if not selected_product %}autofocus{% endif %} autocomplete="off" maxlength="255" placeholder="Название или штрихкод" value="{{ search_query }}" data-lookup-url="{% url 'purchasing:lookup' store.id shipment.id %}" id="shipment-barcode-input" aria-controls="shipment-lookup-results" />
                 </div>
-                <div class="help-text text-danger is-hidden" id="shipment-lookup-error" role="alert"></div>
-                <div class="lookup-results is-hidden" id="shipment-lookup-results"></div>
+                <div class="help-text text-danger" id="shipment-lookup-error" role="alert" hidden></div>
+                <div class="receipt-choices" id="shipment-lookup-results" aria-label="Найденные товары" aria-live="polite" hidden></div>
             </div>
 
-            <div class="purchase-selected is-hidden" id="shipment-selected">
-                <div class="purchase-selected-head">
-                    <strong id="selected-product">Товар</strong>
-                    <div class="inline">
-                        {% if can_add_variant %}<button class="btn btn-secondary btn-xs" type="button" id="open-create-variant-modal-inline">Новый вариант</button>{% endif %}
-                        <button class="purchase-clear-button" type="button" id="clear-selected-item">Очистить</button>
+            <section id="shipment-selected" aria-labelledby="selected-product" hidden>
+                <div class="receipt-product-heading">
+                    <div>
+                        <strong id="selected-product"></strong>
+                        <button class="purchase-clear-button" type="button" id="clear-selected-item">Сменить товар</button>
                     </div>
+                    {% if can_add_variant %}<button class="btn btn-secondary btn-xs" type="button" id="open-create-variant-modal">+ Новый вариант</button>{% endif %}
                 </div>
-                <div class="purchase-selected-grid">
-                    <div><div class="help-text">Вариант</div><div id="selected-variant">-</div></div>
-                    <div><div class="help-text">Штрихкод</div><div id="selected-barcode">-</div></div>
-                    <div><div class="help-text">Остаток</div><div id="selected-stock">-</div></div>
+                <div id="shipment-variants" class="receipt-choices" role="group" aria-label="Варианты товара"></div>
+            </section>
+            <div id="shipment-quantity" hidden>
+                <div class="purchase-input-row">
+                    <div class="field purchase-qty-field"><label for="shipment-qty-input">Количество</label><input type="number" name="qty" id="shipment-qty-input" value="1" min="1" step="1" required inputmode="numeric" /></div>
+                    {% if can_edit_purchase_price %}<div class="field purchase-price-field"><label for="shipment-price-input">Цена закупки</label><input type="number" min="0" step="0.01" name="purchase_price" id="shipment-price-input" placeholder="Из карточки товара" inputmode="decimal" /></div>{% endif %}
+                    <button class="btn purchase-add-button" type="submit" id="shipment-add-button">Добавить в поставку</button>
                 </div>
+                <div class="purchase-form-hint" id="shipment-selection-hint" aria-live="polite"></div>
             </div>
-
-            <div class="purchase-input-row">
-                <div class="field purchase-qty-field"><label for="shipment-qty-input">Количество</label><input type="number" name="qty" id="shipment-qty-input" value="1" min="1" step="1" /></div>
-                {% if can_edit_purchase_price %}<div class="field purchase-price-field"><label for="shipment-price-input">Цена закупки</label><input type="number" step="0.01" name="purchase_price" id="shipment-price-input" placeholder="Из карточки товара" /></div>{% endif %}
-                <button class="btn purchase-add-button" type="submit"><span>Добавить в поставку</span><span aria-hidden="true">↵</span></button>
-            </div>
-
-            <div class="purchase-form-hint">Если товар уже в списке, его количество и цена обновятся.</div>
-            {% if can_add_variant %}<button class="purchase-variant-link" type="button" id="open-create-variant-modal" disabled>+ Добавить вариант к выбранному товару</button>{% endif %}
+            {% if selected_product %}{{ selected_product|json_script:"shipment-initial-product" }}{% endif %}
         </form>
         {% else %}
         <div class="purchase-locked-note"><span class="purchase-lock-icon" aria-hidden="true">✓</span><span><strong>Редактирование недоступно</strong><small>{% if shipment.status == "confirmed" %}Поступление уже подтверждено.{% else %}Нет права на изменение позиций.{% endif %}</small></span></div>
@@ -129,7 +134,7 @@
                         {% if can_view_purchase_price %}
                         <td>
                             {% if can_edit_lines and can_edit_purchase_price %}
-                            <input type="number" class="table-input" form="line-edit-{{ line.id }}" name="purchase_price" value="{% if line.purchase_price is not None %}{{ line.purchase_price }}{% endif %}" min="0" step="0.01" placeholder="-" />
+                            <input type="number" class="table-input" form="line-edit-{{ line.id }}" name="purchase_price" value="{% if line.purchase_price is not None %}{{ line.purchase_price|unlocalize }}{% endif %}" min="0" step="0.01" placeholder="-" />
                             {% else %}{% if line.purchase_price is not None %}{{ line.purchase_price }}{% else %}-{% endif %}{% endif %}
                         </td>
                         <td>{% if line.line_total is not None %}{{ line.line_total|floatformat:2 }}{% else %}-{% endif %}</td>
@@ -162,32 +167,26 @@
 </section>
 
 {% if can_add_variant %}
-<div class="modal is-hidden" id="shipment-create-variant-modal" aria-hidden="true">
+<div class="modal is-hidden" id="shipment-create-variant-modal" role="dialog" aria-modal="true" aria-labelledby="variant-dialog-title" aria-hidden="true">
     <div class="modal-backdrop" data-modal-close="true"></div>
     <div class="modal-dialog">
         <div class="card">
             <div class="card-header">
-                <div><h3>Добавить новый вариант к существующему товару</h3><div class="help-text">Открывайте после выбора товара в быстром добавлении.</div></div>
+                <div><h3 id="variant-dialog-title">Новый вариант</h3><strong id="create-variant-name"></strong></div>
                 <button class="btn btn-secondary btn-xs" type="button" data-modal-close="true">Закрыть</button>
             </div>
             <form method="post" action="{% url 'purchasing:create_variant' store.id shipment.id %}" class="form mt-12" id="create-variant-form">
                 {% csrf_token %}
-                <input type="hidden" name="next" value="{{ request.get_full_path }}" />
-                <div class="field">
-                    <label>Товар</label>
-                    <select name="product_id" id="create-variant-product" required>
-                        <option value="">Выберите товар</option>
-                        {% for product in products_for_variant %}<option value="{{ product.id }}">{{ product.name }}</option>{% endfor %}
-                    </select>
-                </div>
+                <input type="hidden" name="product_id" id="create-variant-product" />
+                <input type="hidden" name="q" id="create-variant-query" />
                 <div class="grid four">
-                    <div class="field"><label>Цвета (можно несколько)</label><select name="color_ids" multiple size="4">{% for color in colors_for_variant %}<option value="{{ color.id }}">{{ color.name }}</option>{% endfor %}</select><span class="help-text">Ctrl (Windows) или ⌘ (Mac) + клик.</span></div>
-                    <div class="field"><label>Принт</label><select name="print_pattern_id"><option value="">Без принта</option>{% for pattern in prints_for_variant %}<option value="{{ pattern.id }}">{{ pattern.name }}</option>{% endfor %}</select></div>
-                    <div class="field"><label>Размер</label><select name="size_id" required><option value="">Выберите размер</option>{% for size in sizes_for_variant %}<option value="{{ size.id }}">{{ size.name }}</option>{% endfor %}</select></div>
-                    <div class="field"><label>Цена продажи</label><input type="number" name="sell_price" id="create-variant-sell-price" min="0" step="0.01" required /></div>
-                    <div class="field"><label>Количество</label><input type="number" name="qty" min="1" step="1" value="1" required /></div>
+                    <div class="field"><label for="create-variant-color-ids">Цвета (можно несколько)</label><select name="color_ids" id="create-variant-color-ids" multiple size="4">{% for color in colors_for_variant %}<option value="{{ color.id }}">{{ color.name }}</option>{% endfor %}</select><span class="help-text">Ctrl (Windows) или ⌘ (Mac) + клик.</span></div>
+                    <div class="field"><label for="create-variant-print-pattern-id">Принт</label><select name="print_pattern_id" id="create-variant-print-pattern-id"><option value="">Без принта</option>{% for pattern in prints_for_variant %}<option value="{{ pattern.id }}">{{ pattern.name }}</option>{% endfor %}</select></div>
+                    <div class="field"><label for="create-variant-size-id">Размер</label><select name="size_id" id="create-variant-size-id" required><option value="">Выберите размер</option>{% for size in sizes_for_variant %}<option value="{{ size.id }}">{{ size.name }}</option>{% endfor %}</select></div>
+                    <div class="field"><label for="create-variant-sell-price">Цена продажи</label><input type="number" name="sell_price" id="create-variant-sell-price" min="0" step="0.01" required /></div>
+                    <div class="field"><label for="create-variant-qty">Количество</label><input type="number" name="qty" id="create-variant-qty" min="1" step="1" value="1" required /></div>
                 </div>
-                {% if can_edit_purchase_price %}<div class="field"><label>Цена закупки</label><input type="number" name="purchase_price" id="create-variant-purchase-price" min="0" step="0.01" placeholder="Из карточки выбранного товара" /></div>{% endif %}
+                {% if can_edit_purchase_price %}<div class="field"><label for="create-variant-purchase-price">Цена закупки</label><input type="number" name="purchase_price" id="create-variant-purchase-price" min="0" step="0.01" placeholder="Необязательно" /></div>{% endif %}
                 <p class="help-text">Штрихкод будет назначен автоматически.</p>
                 <div class="card-actions mt-12"><button class="btn" type="submit">Создать вариант и добавить в поставку</button></div>
             </form>
@@ -283,296 +282,6 @@
 {% endif %}
 
 <script>
-(function () {
-    const input = document.getElementById('shipment-barcode-input');
-    const resultsEl = document.getElementById('shipment-lookup-results');
-    const errorEl = document.getElementById('shipment-lookup-error');
-    const form = document.getElementById('shipment-add-form');
-    const canViewPurchasePrice = form && form.dataset.canViewPurchase === '1';
-    const qtyInput = document.getElementById('shipment-qty-input');
-    const priceInput = document.getElementById('shipment-price-input');
-    const selectedBox = document.getElementById('shipment-selected');
-    const clearSelectedBtn = document.getElementById('clear-selected-item');
-    const selectedProductEl = document.getElementById('selected-product');
-    const selectedVariantEl = document.getElementById('selected-variant');
-    const selectedBarcodeEl = document.getElementById('selected-barcode');
-    const selectedStockEl = document.getElementById('selected-stock');
-
-    const variantModal = document.getElementById('shipment-create-variant-modal');
-    const productModal = document.getElementById('shipment-create-product-modal');
-    const createVariantBtn = document.getElementById('open-create-variant-modal');
-    const createVariantInlineBtn = document.getElementById('open-create-variant-modal-inline');
-    const createProductBtn = document.getElementById('open-create-product-modal');
-    const variantProductSelect = document.getElementById('create-variant-product');
-    const variantSellPriceInput = document.getElementById('create-variant-sell-price');
-    const variantPurchasePriceInput = document.getElementById('create-variant-purchase-price');
-
-    if (!input || !resultsEl || !form) return;
-
-    let timer = null;
-    let lookupRequestId = 0;
-    let lastResults = [];
-    let lastResultsQuery = '';
-    let activeLookupValue = '';
-    let activeLookupPromise = null;
-    let selectedBarcode = null;
-    let selectedProductId = null;
-    let priceTouched = false;
-    let selectedSellPrice = '';
-    let selectedPurchasePrice = '';
-    function openModal(modal) { if (!modal) return; modal.classList.remove('is-hidden'); modal.setAttribute('aria-hidden', 'false'); }
-    function closeModal(modal) { if (!modal) return; modal.classList.add('is-hidden'); modal.setAttribute('aria-hidden', 'true'); }
-    function wireModal(modal) { if (!modal) return; modal.querySelectorAll('[data-modal-close]').forEach((n) => n.addEventListener('click', () => closeModal(modal))); }
-    function updateVariantButtonsState() { if (createVariantBtn) createVariantBtn.disabled = !selectedProductId; }
-
-    function clearError() { if (!errorEl) return; errorEl.classList.add('is-hidden'); errorEl.textContent = ''; }
-    function showError(message) { if (!errorEl) return; errorEl.classList.remove('is-hidden'); errorEl.textContent = message; }
-
-    function clearSelectedItem() {
-        selectedBarcode = null;
-        selectedProductId = null;
-        selectedSellPrice = '';
-        selectedPurchasePrice = '';
-        updateVariantButtonsState();
-        if (selectedBox) selectedBox.classList.add('is-hidden');
-        if (selectedProductEl) selectedProductEl.textContent = 'Товар';
-        if (selectedVariantEl) selectedVariantEl.textContent = '-';
-        if (selectedBarcodeEl) selectedBarcodeEl.textContent = '-';
-        if (selectedStockEl) selectedStockEl.textContent = '-';
-    }
-
-    function openVariantModal() {
-        if (!variantModal) return;
-        if (!selectedProductId) { showError('Сначала выберите товар в быстром добавлении.'); return; }
-        if (variantProductSelect) variantProductSelect.value = String(selectedProductId);
-        if (variantSellPriceInput) variantSellPriceInput.value = selectedSellPrice;
-        if (variantPurchasePriceInput) variantPurchasePriceInput.value = selectedPurchasePrice;
-        openModal(variantModal);
-    }
-
-    function selectVariant(item, options) {
-        const prefill = options && options.prefillPrice === false ? false : true;
-        selectedBarcode = item.barcode;
-        selectedProductId = item.product_id || null;
-        selectedSellPrice = item.sell_price || '';
-        selectedPurchasePrice = item.purchase_price || '';
-        updateVariantButtonsState();
-        input.value = item.barcode;
-        if (selectedBox) selectedBox.classList.remove('is-hidden');
-        if (selectedProductEl) selectedProductEl.textContent = item.product;
-        if (selectedVariantEl) selectedVariantEl.textContent = [item.color, item.print ? `Принт: ${item.print}` : "", item.size].filter(Boolean).join(" / ");
-        if (selectedBarcodeEl) selectedBarcodeEl.textContent = item.barcode_display || item.barcode;
-        if (selectedStockEl) selectedStockEl.textContent = `${item.stock}`;
-        if (prefill && priceInput && !priceTouched && item.purchase_price) priceInput.value = item.purchase_price;
-        resultsEl.classList.add('is-hidden');
-        resultsEl.innerHTML = '';
-        clearError();
-    }
-
-    function renderResults(results, query) {
-        lastResults = results;
-        lastResultsQuery = query;
-        if (!results.length) {
-            resultsEl.replaceChildren();
-            const empty = document.createElement('div');
-            empty.className = 'lookup-empty';
-            empty.textContent = 'Ничего не найдено.';
-            resultsEl.append(empty);
-            resultsEl.classList.remove('is-hidden');
-            return;
-        }
-
-        const groups = new Map();
-        results.forEach((item) => {
-            const groupKey = item.product_id || item.product;
-            if (!groups.has(groupKey)) groups.set(groupKey, { product: item.product, items: [] });
-            groups.get(groupKey).items.push(item);
-        });
-
-        const list = document.createElement('div');
-        list.className = 'shipment-lookup-groups';
-        groups.forEach((group) => {
-            const section = document.createElement('section');
-            section.className = 'shipment-lookup-group';
-            section.setAttribute('aria-label', group.product);
-
-            const heading = document.createElement('div');
-            heading.className = 'shipment-lookup-group-heading';
-            const productName = document.createElement('strong');
-            productName.textContent = group.product;
-            const count = group.items.length;
-            const countLabel = document.createElement('span');
-            const remainder100 = count % 100;
-            const remainder10 = count % 10;
-            const noun = remainder100 >= 11 && remainder100 <= 14
-                ? 'вариантов'
-                : remainder10 === 1
-                    ? 'вариант'
-                    : remainder10 >= 2 && remainder10 <= 4
-                        ? 'варианта'
-                        : 'вариантов';
-            countLabel.textContent = `${count} ${noun}`;
-            heading.append(productName, countLabel);
-
-            const variants = document.createElement('div');
-            variants.className = 'shipment-lookup-variants';
-            group.items.forEach((item) => {
-                const barcodeLabel = item.barcode_display || item.barcode || '';
-                const specs = [
-                    item.color && item.color !== 'Не указан' ? item.color : '',
-                    item.print && item.print !== '—' ? `Принт ${item.print}` : '',
-                    item.size ? `Размер ${item.size}` : '',
-                ].filter(Boolean).join(' · ') || 'Без параметров';
-
-                const option = document.createElement('button');
-                option.type = 'button';
-                option.className = 'shipment-lookup-option';
-                option.dataset.barcode = item.barcode;
-                option.setAttribute('aria-label', `Выбрать ${group.product}: ${specs}, штрихкод ${barcodeLabel}`);
-
-                const specification = document.createElement('span');
-                specification.className = 'shipment-lookup-option-spec';
-                specification.textContent = specs;
-
-                const meta = document.createElement('span');
-                meta.className = 'shipment-lookup-option-meta';
-                const barcode = document.createElement('span');
-                barcode.textContent = `ШК ${barcodeLabel}`;
-                meta.append(barcode);
-                if (canViewPurchasePrice) {
-                    const price = document.createElement('span');
-                    price.textContent = `Закупка ${item.purchase_price || '—'}`;
-                    meta.append(price);
-                }
-
-                const stock = document.createElement('span');
-                stock.className = 'shipment-lookup-option-stock';
-                stock.textContent = `Остаток ${item.stock}`;
-
-                const action = document.createElement('span');
-                action.className = 'shipment-lookup-option-action';
-                action.textContent = 'Выбрать';
-
-                option.append(specification, meta, stock, action);
-                option.addEventListener('click', () => {
-                    selectVariant(item);
-                    if (qtyInput) { qtyInput.focus(); qtyInput.select(); }
-                });
-                variants.append(option);
-            });
-
-            section.append(heading, variants);
-            list.append(section);
-        });
-        resultsEl.replaceChildren(list);
-        resultsEl.classList.remove('is-hidden');
-    }
-
-    function fetchResults(value) {
-        const url = input.dataset.lookupUrl;
-        if (!url) return Promise.resolve(null);
-        if (activeLookupPromise && activeLookupValue === value) return activeLookupPromise;
-        const requestId = ++lookupRequestId;
-        activeLookupValue = value;
-        const request = fetch(`${url}?q=${encodeURIComponent(value)}`)
-            .then((response) => {
-                if (!response.ok) throw new Error('Lookup request failed');
-                return response.json();
-            })
-            .then((data) => {
-                if (requestId !== lookupRequestId || input.value.trim() !== value) return null;
-                const results = data.results || [];
-                renderResults(results, value);
-                return results;
-            })
-            .catch(() => {
-                if (requestId !== lookupRequestId || input.value.trim() !== value) return null;
-                lastResults = [];
-                lastResultsQuery = value;
-                resultsEl.innerHTML = '<div class="lookup-empty">Поиск временно недоступен.</div>';
-                resultsEl.classList.remove('is-hidden');
-                showError('Не удалось выполнить поиск. Проверьте соединение и попробуйте ещё раз.');
-                return null;
-            })
-            .finally(() => {
-                if (activeLookupPromise === request) {
-                    activeLookupPromise = null;
-                    activeLookupValue = '';
-                }
-            });
-        activeLookupPromise = request;
-        return request;
-    }
-
-    input.addEventListener('input', () => {
-        const value = input.value.trim();
-        lookupRequestId += 1;
-        activeLookupPromise = null;
-        activeLookupValue = '';
-        selectedBarcode = null;
-        selectedProductId = null;
-        updateVariantButtonsState();
-        clearError();
-        lastResults = [];
-        lastResultsQuery = '';
-        if (!value) { clearSelectedItem(); resultsEl.classList.add('is-hidden'); resultsEl.innerHTML = ''; lastResults = []; return; }
-        resultsEl.innerHTML = '<div class="lookup-empty">Ищем товар…</div>';
-        resultsEl.classList.remove('is-hidden');
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => fetchResults(value), 200);
-    });
-    input.addEventListener('keydown', (event) => { if (event.key === 'Enter' && event.ctrlKey) { event.preventDefault(); form.requestSubmit(); } });
-    if (priceInput) priceInput.addEventListener('input', () => { priceTouched = true; });
-    if (clearSelectedBtn) clearSelectedBtn.addEventListener('click', () => { clearSelectedItem(); input.value = ''; input.focus(); });
-    if (createVariantBtn) createVariantBtn.addEventListener('click', openVariantModal);
-    if (createVariantInlineBtn) createVariantInlineBtn.addEventListener('click', openVariantModal);
-    if (createProductBtn) createProductBtn.addEventListener('click', () => openModal(productModal));
-    wireModal(variantModal);
-    wireModal(productModal);
-    document.addEventListener('keydown', (event) => { if (event.key !== 'Escape') return; closeModal(variantModal); closeModal(productModal); });
-
-    form.addEventListener('submit', async (event) => {
-        const value = input.value.trim();
-        if (!value) { showError('Введите штрихкод или название.'); event.preventDefault(); return; }
-        if (selectedBarcode && selectedBarcode === value) return;
-
-        if (lastResultsQuery !== value) {
-            event.preventDefault();
-            if (timer) clearTimeout(timer);
-            resultsEl.innerHTML = '<div class="lookup-empty">Ищем товар…</div>';
-            resultsEl.classList.remove('is-hidden');
-            const results = await fetchResults(value);
-            if (input.value.trim() !== value || !results) return;
-            const exact = results.find((row) => row.barcode === value || row.barcode_display === value);
-            if (exact || results.length === 1) {
-                selectVariant(exact || results[0], { prefillPrice: false });
-                form.requestSubmit();
-                return;
-            }
-            if (results.length > 1) {
-                showError('Выберите нужный вариант из списка ниже.');
-                resultsEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-            } else {
-                showError('По этому запросу ничего не найдено. Проверьте название или штрихкод.');
-            }
-            return;
-        }
-
-        const exact = lastResults.find((row) => row.barcode === value || row.barcode_display === value);
-        if (exact) { selectVariant(exact, { prefillPrice: false }); return; }
-        if (lastResults.length === 1) { selectVariant(lastResults[0], { prefillPrice: false }); return; }
-        event.preventDefault();
-        if (lastResults.length > 1) {
-            showError('Выберите нужный вариант из списка ниже.');
-            resultsEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-        } else {
-            showError('По этому запросу ничего не найдено. Проверьте название или штрихкод.');
-        }
-    });
-
-    updateVariantButtonsState();
-})();
-
 function addFormRow(prefix, containerId, templateId) {
     const totalInput = document.querySelector(`input[name='${prefix}-TOTAL_FORMS']`);
     const total = parseInt(totalInput.value, 10);
