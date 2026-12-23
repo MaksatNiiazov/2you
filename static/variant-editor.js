@@ -110,6 +110,20 @@
     byId('add-variant-row')?.addEventListener('click', () => addRow('variants'));
     byId('add-color-row')?.addEventListener('click', () => addRow('colors'));
 
+    function locateVariant() {
+        const notice = byId('missing-variant');
+        if (!notice) return;
+        const id = location.hash.slice(1);
+        const variant = /^variant-\d+$/.test(id);
+        const target = variant && byId(id);
+        notice.hidden = !variant || Boolean(target);
+        if (!variant) return;
+        const destination = target || notice;
+        destination.tabIndex = -1;
+        destination.focus({preventScroll: true});
+        destination.scrollIntoView({block: 'start'});
+    }
+    window.addEventListener('hashchange', locateVariant);
     // Resolve anchors after replacing the native four-line colour selectors.
     window.addEventListener('load', () => requestAnimationFrame(() => {
         const problem = document.querySelector('.product-editor .errorlist, .modal:not(.is-hidden) .errorlist');
@@ -118,7 +132,7 @@
             problem.scrollIntoView({block: 'center'});
             problem.closest('.field')?.querySelector('input,select:not([hidden]),textarea,.color-trigger')?.focus({preventScroll:true});
         } else {
-            document.querySelector('.variant-entry:target')?.scrollIntoView({block:'start'});
+            locateVariant();
         }
     }));
 })();

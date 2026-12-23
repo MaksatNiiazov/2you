@@ -97,6 +97,18 @@
 
     <div class="card">
         <h3>Варианты</h3>
+        <div id="missing-variant" class="mb-16" tabindex="-1" hidden>
+            <p role="status"><strong>Вариант по этой ссылке больше не доступен.</strong>
+                {% if variants %}Выберите другой вариант товара.{% else %}У товара пока нет вариантов.{% endif %}
+            </p>
+            <nav class="card-actions" aria-label="Доступные варианты">
+                {% for item in variants %}
+                    <a class="btn btn-secondary" href="#variant-{{ item.pk }}">
+                        {{ item.color_label }}{% if item.print_label %} · {{ item.print_label }}{% endif %} · {{ item.size.name }}{% if not item.is_active %} (неактивен){% endif %}
+                    </a>
+                {% endfor %}
+            </nav>
+        </div>
         {% if can_manage_variant %}
             {% if variant_formset.non_form_errors %}
                 <div class="message error">{{ variant_formset.non_form_errors }}</div>

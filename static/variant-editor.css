@@ -94,3 +94,7 @@ body:has(.color-dialog[open]) {overflow:hidden}
     .variant-entry {padding:0 12px 12px}
     .variant-head {margin-inline:-12px;padding-inline:12px}
 }
+#missing-variant, .product-editor .variant-entry:first-child {scroll-margin-top:118px}
+#missing-variant {padding:14px;border-radius:10px;background:var(--surface-alt)}
+#missing-variant .card-actions {display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-start}
+#missing-variant .btn {max-width:100%;white-space:normal;overflow-wrap:anywhere}

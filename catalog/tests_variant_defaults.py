@@ -96,6 +96,8 @@ class VariantDefaultsTests(TestCase):
         self.assertContains(page, f'id="variant-{self.variant.pk}"')
         self.assertContains(page, 'for="id_variants-0-sell_price"')
         self.assertContains(page, 'id="color-picker"')
+        self.assertContains(page, 'id="missing-variant"')
+        self.assertContains(page, f'href="#variant-{self.variant.pk}"')
         self.assertNotContains(page, 'id="id_variants-1-size"')
         response = self.client.post(url, {
             "name": self.product.name,
