@@ -83,7 +83,7 @@ class VariantForm(forms.Form):
 
 
 class VariantReceivingForm(VariantForm):
-    qty = forms.IntegerField(min_value=0, required=False)
+    qty = forms.IntegerField(min_value=1, initial=1)
 
 
 class VariantEditForm(forms.Form):

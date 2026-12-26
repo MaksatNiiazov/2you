@@ -13,7 +13,6 @@ from accounts.services import can_assign_product_owner, require_permission, user
 from catalog.forms import ProductCreateForm, build_color_image_formset, build_variant_formset
 from catalog.models import Color, PrintPattern, Size
 from catalog.services import (
-    create_product_with_variants,
     get_variant_by_barcode,
 )
 from core.exceptions import AlreadyProcessedError, BusinessMismatchError, ConflictError, PermissionDenied
@@ -23,7 +22,7 @@ from core.utils import build_page_window, paginate_queryset
 from purchasing.lookup import receiving_products, shipment_choices
 from purchasing.models import IncomingShipment, Supplier
 from purchasing.services import (
-    add_new_shipment_variant, confirm_shipment, create_shipment, delete_shipment_line, upsert_shipment_line,
+    add_new_shipment_variant, add_shipment_product, confirm_shipment, create_shipment, delete_shipment_line, upsert_shipment_line,
 )
 
 
@@ -405,12 +404,12 @@ def shipment_create_product(request, store_id, shipment_id):
             color_images.append({"color": color, "images": images, "sort_order": index})
 
         variants_payload = []
-        qty_map = []
         for form in variant_formset.forms:
             if not form.cleaned_data or form.cleaned_data.get("DELETE"):
                 continue
             variants_payload.append(
                 {
+                    "qty": form.cleaned_data["qty"],
                     "colors": form.cleaned_data.get("colors"),
                     "print_pattern": form.cleaned_data.get("print_pattern"),
                     "size": form.cleaned_data["size"],
@@ -418,11 +417,10 @@ def shipment_create_product(request, store_id, shipment_id):
                     "purchase_price": form.cleaned_data.get("purchase_price") if can_edit_purchase_price else None,
                 }
             )
-            qty_map.append(form.cleaned_data.get("qty") or 0)
 
         try:
-            product, created_variants = create_product_with_variants(
-                store=store,
+            product = add_shipment_product(
+                shipment=shipment,
                 name=product_form.cleaned_data["name"],
                 description=product_form.cleaned_data.get("description", ""),
                 owner_admin=product_form.cleaned_data.get("owner_admin") if can_set_owner else None,
@@ -430,20 +428,10 @@ def shipment_create_product(request, store_id, shipment_id):
                 product_images=product_images if can_manage_images else [],
                 color_images=color_images if can_manage_images else [],
                 actor=request.user,
-                allow_purchase_price=can_edit_purchase_price,
             )
-            for qty, variant in zip(qty_map, created_variants):
-                if qty:
-                    upsert_shipment_line(
-                        shipment=shipment,
-                        variant=variant,
-                        qty=qty,
-                        purchase_price=variant.purchase_price,
-                        actor=request.user,
-                    )
-            messages.success(request, "Товар создан и добавлен в поступление")
+            messages.success(request, "Товар добавлен в поступление")
             return _return_to_product(shipment, product.pk, product.name)
-        except (BusinessMismatchError, ConflictError, ValueError) as exc:
+        except (AlreadyProcessedError, BusinessMismatchError, ConflictError, ValueError) as exc:
             messages.error(request, str(exc))
 
     return render(
@@ -547,7 +535,7 @@ def shipment_create_variant(request, store_id, shipment_id):
             shipment=shipment, product=product, colors=colors, print_pattern=print_pattern,
             size=size, sell_price=sell_price, purchase_price=purchase_price, qty=qty, actor=request.user,
         )
-        messages.success(request, "Новый вариант добавлен в поступление")
+        messages.success(request, "Вариант добавлен в поступление")
     except (AlreadyProcessedError, BusinessMismatchError, ConflictError, ValueError) as exc:
         messages.error(request, str(exc))
     return back
@@ -592,10 +580,6 @@ def add_line(request, store_id, shipment_id):
     if variant.store_id != store.id:
         messages.error(request, "Вариант не относится к магазину")
         return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
-    if not variant.is_active or not variant.product.is_active:
-        messages.error(request, "Товар неактивен и недоступен для поступления")
-        return _redirect_to_detail_with_next(request, store_id=store.id, shipment_id=shipment.id)
-
     selected_id = _parse_id(request.POST.get("product_id"))
     if request.POST.get("product_id") and selected_id != variant.product_id:
         messages.error(request, "Выбранный вариант не относится к этому товару.")

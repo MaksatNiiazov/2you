@@ -494,6 +494,45 @@ def create_variant(
     return variant
 
 
+def find_variant_for_receipt(*, store, product, colors, print_pattern, size):
+    components = _resolve_variant_colors(business=store.business, colors=colors)
+    _ensure_store_business_match(store, product, components, size, print_pattern)
+    return ProductVariant.objects.select_for_update().filter(
+        store=store, product=product, size=size,
+        variant_signature=_variant_signature(components, print_pattern),
+    ).first()
+
+
+@transaction.atomic
+def append_product_images(*, product, product_images, color_images, actor):
+    for index, image in enumerate(product_images or []):
+        create_product_image(
+            product=product,
+            image=image,
+            sort_order=index,
+            actor=actor,
+        )
+
+    for entry in color_images or []:
+        images = entry.get("images") or []
+        color = entry.get("color")
+        if not images or not color:
+            continue
+        image_set = ensure_color_image_set(
+            product=product,
+            color=color,
+            sort_order=entry.get("sort_order", 0),
+            actor=actor,
+        )
+        for index, image in enumerate(images):
+            create_color_image(
+                image_set=image_set,
+                image=image,
+                sort_order=index,
+                actor=actor,
+            )
+
+
 @transaction.atomic
 def create_product_with_variants(
     *,
@@ -518,32 +557,7 @@ def create_product_with_variants(
         actor=actor,
     )
 
-    for index, image in enumerate(product_images or []):
-        create_product_image(
-            product=product,
-            image=image,
-            sort_order=index,
-            actor=actor,
-        )
-
-    for entry in color_images or []:
-        images = entry.get("images") or []
-        color = entry.get("color")
-        if not images or not color:
-            continue
-        image_set = create_color_image_set(
-            product=product,
-            color=color,
-            sort_order=entry.get("sort_order", 0),
-            actor=actor,
-        )
-        for index, image in enumerate(images):
-            create_color_image(
-                image_set=image_set,
-                image=image,
-                sort_order=index,
-                actor=actor,
-            )
+    append_product_images(product=product, product_images=product_images, color_images=color_images, actor=actor)
 
     created_variants = []
     for variant_data in variants:

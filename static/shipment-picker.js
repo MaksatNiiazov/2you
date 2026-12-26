@@ -330,7 +330,11 @@
             }
         });
     }
-    newProduct?.addEventListener('click', () => openModal(productModal));
+    newProduct?.addEventListener('click', () => {
+        const name = productModal.querySelector('[name="product-name"]');
+        if (name && !name.value && !scannedRow) name.value = input.value.trim();
+        openModal(productModal);
+    });
     newVariant?.addEventListener('click', () => {
         if (!product) return;
         byId('create-variant-form').reset();

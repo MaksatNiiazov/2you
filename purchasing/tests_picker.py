@@ -2,7 +2,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from audit.models import StockMovement
-from catalog.services import create_size, create_variant, format_barcode_display, update_product
+from catalog.services import create_size, create_variant, format_barcode_display, update_product, update_variant_status
 from core.exceptions import ConflictError
 from purchasing.services import add_new_shipment_variant, confirm_shipment, create_shipment, upsert_shipment_line
 from warehouse.tests_services import StockFixture
@@ -123,3 +123,61 @@ class ReceivingProductTests(StockFixture, TestCase):
             )
         self.assertFalse(self.product.variants.filter(size=size).exists())
         self.assertFalse(self.shipment.lines.exists())
+
+    def test_create_product_receives_archived_and_new_sizes_together(self):
+        update_product(product=self.product, is_active=False, actor=self.actor)
+        update_variant_status(variant=self.variant, is_active=False, actor=self.actor)
+        sibling = create_variant(store=self.store, product=self.product, size=self.size_for("XS"),
+                                 color=self.color, sell_price=20, is_active=False, actor=self.actor)
+        self.assertFalse(self.client.get(self.url("lookup"), {"q": "элона"}).json()["results"])
+        data = {
+            "product-store": self.store.pk, "product-name": "платье  ЭЛОНА",
+            "variants-TOTAL_FORMS": 2, "variants-INITIAL_FORMS": 0,
+            "colors-TOTAL_FORMS": 0, "colors-INITIAL_FORMS": 0,
+        }
+        for i, size in enumerate((self.size, self.size_for("XL"))):
+            data.update({
+                f"variants-{i}-colors": [self.color.pk], f"variants-{i}-size": size.pk,
+                f"variants-{i}-sell_price": "35", f"variants-{i}-qty": 2,
+                f"variants-{i}-purchase_price": "12.50",
+            })
+        response = self.client.post(self.url("create_product"), data, follow=True)
+        self.assertEqual(self.shipment.lines.count(), 2)
+        self.assertEqual(response.context["selected_product"]["id"], self.product.pk)
+        self.assertEqual(len(response.context["selected_product"]["variants"]), 2)
+        self.assertContains(response, "Новая цена продажи")
+        self.variant.refresh_from_db()
+        self.product.refresh_from_db()
+        self.assertFalse(self.product.is_active or self.variant.is_active)
+        self.assertEqual((self.variant.sell_price, self.variant.on_hand_qty), (10, 5))
+        self.assertFalse(StockMovement.objects.exists())
+        confirm_shipment(shipment=self.shipment, actor=self.actor)
+        self.product.refresh_from_db()
+        self.variant.refresh_from_db()
+        sibling.refresh_from_db()
+        self.assertTrue(self.product.is_active and self.variant.is_active)
+        self.assertFalse(sibling.is_active)
+        self.assertEqual((self.variant.barcode, self.variant.sell_price, self.variant.on_hand_qty), ("source", 35, 7))
+        self.assertEqual(self.product.variants.get(size__name="XL").on_hand_qty, 2)
+        self.assertEqual(StockMovement.objects.count(), 2)
+
+    def test_new_variant_form_reuses_archived_size(self):
+        update_variant_status(variant=self.variant, is_active=False, actor=self.actor)
+        data = {"product_id": self.product.pk, "color_ids": [self.color.pk], "size_id": self.size.pk,
+                "sell_price": "10", "qty": 3}
+        self.client.post(self.url("create_variant"), data)
+        self.client.post(self.url("create_variant"), {**data, "qty": 9})
+        line = self.shipment.lines.get()
+        self.assertEqual((line.variant_id, line.qty), (self.variant.pk, 3))
+        self.assertFalse(line.variant.is_active)
+        confirm_shipment(shipment=self.shipment, actor=self.actor)
+        self.variant.refresh_from_db()
+        self.assertTrue(self.variant.is_active)
+        self.assertEqual(self.variant.on_hand_qty, 8)
+
+    def test_archived_barcode_can_be_received(self):
+        update_product(product=self.product, is_active=False, actor=self.actor)
+        result = self.client.get(self.url("lookup"), {"q": self.variant.barcode}).json()
+        self.assertEqual(result["barcode"], self.variant.barcode)
+        self.client.post(self.url("add_line"), {"barcode": self.variant.barcode, "qty": 1})
+        self.assertEqual(self.shipment.lines.get().variant_id, self.variant.pk)

@@ -45,6 +45,7 @@ class IncomingShipmentLine(TimeStampedModel):
     shipment = models.ForeignKey(IncomingShipment, on_delete=models.CASCADE, related_name="lines")
     variant = models.ForeignKey(ProductVariant, on_delete=models.PROTECT, related_name="incoming_lines")
     qty = models.PositiveIntegerField()
+    pending_sell_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     purchase_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
 
     class Meta:

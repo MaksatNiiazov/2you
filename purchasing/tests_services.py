@@ -2,6 +2,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from audit.models import StockMovement
+from catalog.services import update_product, update_variant_status
 from catalog.models import Color, PriceHistory, ProductVariant
 from core.exceptions import AlreadyProcessedError, BusinessMismatchError, ConflictError, PermissionDenied
 from core.models import Business
@@ -67,9 +68,14 @@ class PurchasingServiceTests(StockFixture, TestCase):
     def test_confirmation_revalidates_legacy_lines_and_rolls_back_all_stock(self):
         shipment = self.shipment()
         self.line(shipment)
+        update_product(product=self.product, is_active=False, actor=self.actor)
+        update_variant_status(variant=self.variant, is_active=False, actor=self.actor)
         IncomingShipmentLine.objects.create(shipment=shipment, variant=self.target, qty=1)
         with self.assertRaises(BusinessMismatchError):
             confirm_shipment(shipment=shipment, actor=self.actor)
+        self.product.refresh_from_db()
+        self.variant.refresh_from_db()
+        self.assertFalse(self.product.is_active or self.variant.is_active)
         self.assertEqual(self.quantities(), (5, 2))
         self.assertFalse(StockMovement.objects.exists())
         self.assertFalse(PriceHistory.objects.exists())
@@ -118,7 +124,7 @@ class PurchasingConfirmationViewTests(StockFixture, TestCase):
         )
         self.assertContains(response, "Товары и склад")
         self.assertContains(response, "Поступления")
-        self.assertContains(response, "Штрихкод будет назначен автоматически.")
+        self.assertContains(response, "Архивный сохранит прежний штрихкод")
 
     def test_adding_variant_ignores_submitted_barcode_and_generates_one(self):
         color = Color.objects.create(business=self.business, name="New color")

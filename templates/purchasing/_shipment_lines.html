@@ -28,7 +28,16 @@
                             <input type="hidden" name="qty_{{ line.variant.barcode }}" value="{{ line.qty }}" />
                         </td>
                         {% endif %}
-                        <td><strong>{{ line.variant.product.name }}</strong><div class="help-text">{{ line.variant.color_label }}{% if line.variant.print_label %} · Принт: {{ line.variant.print_label }}{% endif %} / {{ line.variant.size.name }}</div></td>
+                        <td><strong>{{ line.variant.product.name }}</strong><div class="help-text">{{ line.variant.color_label }}{% if line.variant.print_label %} · Принт: {{ line.variant.print_label }}{% endif %} / {{ line.variant.size.name }}</div>
+                            {% if can_edit_lines %}
+                                {% if not line.variant.is_active or not line.variant.product.is_active %}
+                                    <div class="help-text">Вернётся в продажу после подтверждения</div>
+                                {% endif %}
+                                {% if line.pending_sell_price != None %}
+                                    <div class="help-text">Новая цена продажи · {{ line.pending_sell_price }}</div>
+                                {% endif %}
+                            {% endif %}
+                        </td>
                         <td>{{ line.variant.barcode }}</td>
                         <td>
                             {% if can_edit_lines %}
