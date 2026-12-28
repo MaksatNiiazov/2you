@@ -3,7 +3,17 @@
         {% for item in items %}
             <span class="history-item">
                 <span>{{ item.product }} <span class="history-option">{{ item.color }}{% if item.print %} · {{ item.print }}{% endif %} · {{ item.size }}</span></span>
-                <b>× {{ item.qty }}</b>
+                <span class="history-price">
+                    {% if operation == "REFUND" %}
+                        <b>−{{ item.amount|floatformat:"-2g" }} сом</b>
+                        {% if item.qty > 1 %}<small>{{ item.qty }} шт.</small>{% endif %}
+                    {% else %}
+                        <b>{{ item.total|floatformat:"-2g" }} сом</b>
+                        {% if item.qty > 1 or item.discount %}
+                            <small>{{ item.unit_price|floatformat:"-2g" }} × {{ item.qty }}{% if item.discount %} − {{ item.discount|floatformat:"-2g" }}{% endif %}</small>
+                        {% endif %}
+                    {% endif %}
+                </span>
             </span>
         {% endfor %}
     </span>

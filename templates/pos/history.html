@@ -114,7 +114,7 @@
                         {{ op.timestamp|date:"H:i" }}
                     </time>
                     <span class="history-description">
-                        <strong>{{ op.type_label }}{% if op.receipt_id %} №{{ op.receipt_id }}{% else %} №{{ op.cash_desk.id }}{% endif %}</strong>
+                        {% if op.type != "SALE" %}<strong>{{ op.type_label }}{% if op.receipt_id %} №{{ op.receipt_id }}{% else %} №{{ op.cash_desk.id }}{% endif %}</strong>{% endif %}
                         <small>{{ op.user|default:"—" }}{% if op.payments %} · {% for payment in op.payments %}{{ payment.method }}{% if not forloop.last %} + {% endif %}{% endfor %}{% endif %}</small>
                     </span>
                     {% if op.receipt_id %}
@@ -122,7 +122,7 @@
                             {% if op.type == 'SALE' %}{{ op.totals.total|floatformat:"-2g" }}{% elif op.type == 'REFUND' %}−{{ op.totals.total|floatformat:"-2g" }}{% else %}−{{ op.receipt_total|floatformat:"-2g" }}{% endif %} сом
                             {% if op.type == 'SALE' and op.receipt_status != 'completed' %}<small>{{ op.receipt_status_label }}</small>{% endif %}
                         </span>
-                        {% if op.type == "SALE" or op.type == "REFUND" %}{% include "pos/_history_items.html" with items=op.items only %}{% endif %}
+                        {% if op.type == "SALE" or op.type == "REFUND" %}{% include "pos/_history_items.html" with items=op.items operation=op.type only %}{% endif %}
                 </a>
                     {% else %}
                 </div>
@@ -150,11 +150,10 @@
                         <tr>
                             <td>{{ op.timestamp }}</td>
                             <td>
+                                {% if op.type != "SALE" %}
                                 <div class="pos-history-summary-left">
                                     <span class="pos-history-icon" aria-hidden="true">
-                                        {% if op.type == "SALE" %}
-                                            <svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="6" width="17" height="12" rx="2.5" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.3" stroke="currentColor" stroke-width="1.8"/></svg>
-                                        {% elif op.type == "REFUND" %}
+                                        {% if op.type == "REFUND" %}
                                             <svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14M11 6l-6 6 6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                                         {% elif op.type == "RECEIPT_CANCELLATION" %}
                                             <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.8"/><path d="M9 9l6 6M15 9l-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -171,7 +170,8 @@
                                         <div class="help-text">{{ op.operation_id }}</div>
                                     </div>
                                 </div>
-                                {% if op.type == "SALE" or op.type == "REFUND" %}{% include "pos/_history_items.html" with items=op.items only %}{% endif %}
+                                {% endif %}
+                                {% if op.type == "SALE" or op.type == "REFUND" %}{% include "pos/_history_items.html" with items=op.items operation=op.type only %}{% endif %}
                             </td>
                             <td>{{ op.user|default:"—" }}</td>
                             <td>№{{ op.cash_desk.id|default:"—" }}</td>
