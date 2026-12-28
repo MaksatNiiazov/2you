@@ -17,9 +17,6 @@
             {% if daily.all_cashiers %}
                 <div class="drawer-math">
                     <dl>
-                        {% if daily.reset %}
-                            <div><dt>До обнуления в 00:00</dt><dd>{{ daily.reset.opening_before_reset|floatformat:"-2g" }} сом</dd></div>
-                        {% endif %}
                         <div><dt>На начало дня</dt><dd>{{ daily.opening|floatformat:"-2g" }} сом</dd></div>
                         <div><dt>Наличные за день</dt><dd>{% if daily.cash > 0 %}+{% endif %}{{ daily.cash|floatformat:"-2g" }} сом</dd></div>
                         <div><dt>Должно быть в кассе</dt><dd>{{ daily.expected|floatformat:"-2g" }} сом</dd></div>
