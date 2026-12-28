@@ -163,3 +163,14 @@
   .writeoff-lines td:last-child {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px}
   .app .phone-cards .writeoff-lines input[type=number] {width:50%}
 }
+
+.history-items {display:grid;gap:4px;margin-top:5px;font-size:13px;line-height:1.4;color:var(--text);white-space:normal}
+.history-item {display:flex;align-items:baseline;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
+.history-option {color:var(--text-muted);font-size:12px}
+.history-item b {white-space:nowrap;font-variant-numeric:tabular-nums}
+.pos-history-table .history-items {min-width:190px;max-width:340px}
+@media screen and (max-width:700px) {
+  .history-feed a.history-entry {row-gap:4px}
+  .history-feed a.history-entry::after {grid-column:4;grid-row:1}
+  .history-entry .history-items {grid-column:1/-1;margin:0}
+}

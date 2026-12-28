@@ -1,0 +1,10 @@
+{% if items %}
+    <span class="history-items">
+        {% for item in items %}
+            <span class="history-item">
+                <span>{{ item.product }} <span class="history-option">{{ item.color }}{% if item.print %} · {{ item.print }}{% endif %} · {{ item.size }}</span></span>
+                <b>× {{ item.qty }}</b>
+            </span>
+        {% endfor %}
+    </span>
+{% endif %}

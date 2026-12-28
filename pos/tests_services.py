@@ -389,3 +389,8 @@ class MobileHistoryTests(PosFixture, TestCase):
         sales = self.client.get(url, {"type": "SALE"})
         self.assertContains(sales, 'class="history-entry"', count=1)
         self.assertNotContains(sales, f'Возврат №{receipt.pk}')
+        self.assertContains(page, "Black · M", count=4)
+        self.assertContains(page, "× 2", count=2)
+        self.assertContains(page, "× 1", count=2)
+        self.assertContains(sales, "Product", count=2)
+        self.assertNotContains(sales, "× 1")

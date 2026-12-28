@@ -122,6 +122,7 @@
                             {% if op.type == 'SALE' %}{{ op.totals.total|floatformat:"-2g" }}{% elif op.type == 'REFUND' %}−{{ op.totals.total|floatformat:"-2g" }}{% else %}−{{ op.receipt_total|floatformat:"-2g" }}{% endif %} сом
                             {% if op.type == 'SALE' and op.receipt_status != 'completed' %}<small>{{ op.receipt_status_label }}</small>{% endif %}
                         </span>
+                        {% if op.type == "SALE" or op.type == "REFUND" %}{% include "pos/_history_items.html" with items=op.items only %}{% endif %}
                 </a>
                     {% else %}
                 </div>
@@ -170,6 +171,7 @@
                                         <div class="help-text">{{ op.operation_id }}</div>
                                     </div>
                                 </div>
+                                {% if op.type == "SALE" or op.type == "REFUND" %}{% include "pos/_history_items.html" with items=op.items only %}{% endif %}
                             </td>
                             <td>{{ op.user|default:"—" }}</td>
                             <td>№{{ op.cash_desk.id|default:"—" }}</td>
