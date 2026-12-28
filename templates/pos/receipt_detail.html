@@ -1,10 +1,17 @@
 ﻿{% extends "base.html" %}
 {% load l10n %}
 {% block title %}Чек{% endblock %}
-{% block page_title %}Чек #{{ receipt.id }}{% endblock %}
+{% block page_title %}{% if refund_mode %}Возврат по чеку №{% else %}Чек #{% endif %}{{ receipt.id }}{% endblock %}
 {% block page_subtitle %}Просмотр позиций и оформление возврата{% endblock %}
 
 {% block content %}
+{% if refund_mode %}
+<div class="card-actions">
+    <a class="btn btn-secondary" href="{% url 'pos:history' store.id %}">← История кассы</a>
+    <a class="btn btn-secondary" href="{% url 'pos:receipt' store.id receipt.id %}">Открыть чек</a>
+    <strong>Доступно к возврату {{ remaining_amount }} сом</strong>
+</div>
+{% else %}
 <div class="card">
     <div class="card-header receipt-header">
         <div class="inline receipt-meta">
@@ -70,10 +77,11 @@
     </table>
 </div>
 
-<div class="card">
+{% endif %}
+<div class="card refund-items-card">
     <div class="card-header">
-        <h3>Позиции</h3>
-        <div class="help-text">Укажите количество для возврата</div>
+        <h3>{% if refund_mode %}Выберите товары для возврата{% else %}Позиции{% endif %}</h3>
+        {% if can_refund_partial %}<div class="help-text">Укажите количество для возврата</div>{% endif %}
     </div>
     <table class="table">
         <thead>
@@ -98,7 +106,7 @@
                     <td>{{ item.line_total }}</td>
                     <td>
                         {% if can_refund %}
-                            <input type="number" name="qty_{{ item.id }}" form="refund-form" min="0" max="{{ item.refundable_qty }}" data-max="{{ item.refundable_qty }}" data-line-total="{{ item.line_total|unlocalize }}" data-line-qty="{{ item.qty }}" data-refundable-amount="{{ item.refundable_amount|unlocalize }}" value="0" />
+                            <input type="number" inputmode="numeric" aria-label="Вернуть · {{ item.variant.product.name }} · {{ item.variant.color_label }} · {{ item.variant.size.name }}" name="qty_{{ item.id }}" form="refund-form" min="0" max="{{ item.refundable_qty }}" data-max="{{ item.refundable_qty }}" data-line-total="{{ item.line_total|unlocalize }}" data-line-qty="{{ item.qty }}" data-refundable-amount="{{ item.refundable_amount|unlocalize }}" value="0" />
                             <div class="help-text">Доступно: {{ item.refundable_qty }}</div>
                         {% else %}
                             <span class="help-text">Недоступно</span>
@@ -113,6 +121,8 @@
         {% if can_refund %}
             <form method="post" id="refund-form" action="{% url 'pos:refund' store.id receipt.id %}" onsubmit="return confirm('Оформить возврат?');" class="form">
                 {% csrf_token %}
+                <input type="hidden" name="idempotency_key" value="{{ refund_idempotency_key }}">
+                {% if refund_mode %}<input type="hidden" name="from_history" value="1">{% endif %}
                 <div class="grid two">
                     <div class="field">
                         <label>Тип возврата</label>
@@ -137,9 +147,10 @@
                         <div class="payment-row refund-payment-row">
                             <div class="field">
                                 <label>Метод</label>
-                                <select name="refund_payment_method">
+                                <select name="refund_payment_method" required>
+                                    {% if not refund_default_method %}<option value="">Выберите способ</option>{% endif %}
                                     {% for method_code, method_label in refund_payment_methods %}
-                                        <option value="{{ method_code }}">{{ method_label }}</option>
+                                        <option value="{{ method_code }}"{% if method_code == refund_default_method %} selected{% endif %}>{{ method_label }}</option>
                                     {% endfor %}
                                 </select>
                             </div>
@@ -189,7 +200,7 @@
             <span class="help-text">Нет прав на возврат.</span>
         {% endif %}
 
-        {% if can_cancel %}
+        {% if can_cancel and not refund_mode %}
             <form method="post" action="{% url 'pos:cancel' store.id receipt.id %}" onsubmit="return confirm('Отменить чек?');" class="form-inline">
                 {% csrf_token %}
                 <div class="field">
@@ -253,7 +264,7 @@
             if (!lineQty || lineTotal <= 0 || refundableAmount <= 0) {
                 return;
             }
-            const itemAmount = Math.min(roundMoney((lineTotal * qty) / lineQty), refundableAmount);
+            const itemAmount = qty === Number(input.dataset.max) ? refundableAmount : Math.min(roundMoney((lineTotal * qty) / lineQty), refundableAmount);
             total += itemAmount;
         });
         return roundMoney(total);
@@ -298,10 +309,7 @@
         let paid = 0;
         const paymentInputs = document.querySelectorAll('input[name="refund_payment_amount"]');
         if (paymentInputs.length === 1 && document.activeElement !== paymentInputs[0]) {
-            const current = parseMoney(paymentInputs[0].value || '0');
-            if (current === 0) {
-                paymentInputs[0].value = refundAmount.toFixed(2);
-            }
+            paymentInputs[0].value = refundAmount.toFixed(2);
         }
         paymentInputs.forEach((input) => {
             paid += parseMoney(input.value || '0');

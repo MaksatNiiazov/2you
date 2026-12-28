@@ -128,6 +128,7 @@
                     {% else %}
                 </div>
                     {% endif %}
+                {% if op.can_return %}<a class="btn btn-secondary btn-xs history-refund" href="{% url 'pos:receipt' store.id op.receipt_id %}?refund=1" aria-label="Возврат по чеку {{ op.receipt_id }}">Возврат</a>{% endif %}
             </li>
         {% endfor %}
     </ul>
@@ -200,6 +201,7 @@
                             <td>
                                 {% if op.receipt_id %}
                                     <a class="btn btn-secondary btn-xs" href="{% url 'pos:receipt' store.id op.receipt_id %}">Чек</a>
+                                    {% if op.can_return %}<a class="btn btn-secondary btn-xs history-refund" href="{% url 'pos:receipt' store.id op.receipt_id %}?refund=1" aria-label="Возврат по чеку {{ op.receipt_id }}">Возврат</a>{% endif %}
                                 {% else %}
                                     <span class="help-text">—</span>
                                 {% endif %}

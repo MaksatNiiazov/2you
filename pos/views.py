@@ -317,6 +317,9 @@ def history(request, store_id):
             "payments",
         )
 
+        can_return = user_has_store_permission(request.user, store, "pos.sale.create") and (
+            _can_refund_partial(request.user, store) or _can_refund_full(request.user, store)
+        )
         for receipt in receipts:
             items = []
             subtotal = Decimal("0")
@@ -361,6 +364,7 @@ def history(request, store_id):
                     "user": receipt.cashier,
                     "receipt_id": receipt.id,
                     "receipt_status": receipt.status,
+                    "can_return": can_return and receipt.status == SaleReceipt.Status.COMPLETED,
                     "receipt_status_label": status_labels.get(receipt.status, receipt.status),
                     "items": items,
                     "payments": payments,
@@ -1078,8 +1082,9 @@ def receipt_detail(request, store_id, receipt_id):
         for refund in receipt.refunds.all().prefetch_related("payments")
         for payment in refund.payments.all()
     ]
-    can_refund_partial = _can_refund_partial(request.user, store)
-    can_refund_full = _can_refund_full(request.user, store)
+    completed = receipt.status == SaleReceipt.Status.COMPLETED
+    can_refund_partial = completed and _can_refund_partial(request.user, store)
+    can_refund_full = completed and _can_refund_full(request.user, store)
     can_cancel = (receipt.status == SaleReceipt.Status.COMPLETED and not receipt.refunds.exists()
                   and user_has_store_permission(request.user, store, "pos.cancel.create"))
 
@@ -1099,6 +1104,8 @@ def receipt_detail(request, store_id, receipt_id):
             "payments": payments,
             "refund_payments": refund_payments,
             "refund_payment_methods": refund_method_choices,
+            "refund_mode": request.GET.get("refund") == "1" and (can_refund_partial or can_refund_full),
+            "refund_default_method": payments[0].payment_method if len(payments) == 1 else "",
             "can_refund": can_refund_partial or can_refund_full,
             "can_refund_partial": can_refund_partial,
             "can_refund_full": can_refund_full,
@@ -1194,6 +1201,8 @@ def refund_receipt(request, store_id, receipt_id):
             idempotency_key=request.POST.get("idempotency_key"),
         )
         messages.success(request, "Возврат оформлен")
+        if request.POST.get("from_history") and _can_view_history(request.user, store):
+            return redirect("pos:history", store_id=store.id)
     except Exception as exc:
         messages.error(request, str(exc))
 

@@ -372,6 +372,23 @@ class ConcurrentFinancialTests(PosFixture, TransactionTestCase):
 
 
 class MobileHistoryTests(PosFixture, TestCase):
+    def test_refund_from_history_only_once(self):
+        self.client.force_login(self.user)
+        receipt = self.sale()
+        args = [self.store.pk, receipt.pk]
+        page = self.client.get(reverse("pos:receipt", args=args), {"refund": "1"})
+        self.assertContains(page, 'name="from_history"')
+        key = page.context["refund_idempotency_key"]
+        self.assertContains(page, f'value="{key}"')
+        data = {"refund_type": "full", "refund_payment_method": "cash", "refund_payment_amount": "20",
+                "idempotency_key": key, "from_history": "1"}
+        history = reverse("pos:history", args=[self.store.pk])
+        self.assertRedirects(self.client.post(reverse("pos:refund", args=args), data), history)
+        self.client.post(reverse("pos:refund", args=args), data)
+        self.assertEqual(receipt.refunds.count(), 1)
+        self.assertNotContains(self.client.get(history), "?refund=1")
+
+
     def test_history_links_sale_and_refund_to_receipt(self):
         self.client.force_login(self.user)
         session = self.client.session
@@ -385,7 +402,9 @@ class MobileHistoryTests(PosFixture, TestCase):
         self.assertNotContains(page, 'Продажа №')
         self.assertContains(page, f'Возврат №{receipt.pk}')
         self.assertContains(page, '−10 сом')
-        self.assertContains(page, reverse("pos:receipt", args=[self.store.pk, receipt.pk]), count=4)
+        detail = reverse("pos:receipt", args=[self.store.pk, receipt.pk])
+        self.assertContains(page, f'href="{detail}"', count=4)
+        self.assertContains(page, f'href="{detail}?refund=1"', count=2)
         sales = self.client.get(url, {"type": "SALE"})
         self.assertContains(sales, 'class="history-entry"', count=1)
         self.assertNotContains(sales, f'Возврат №{receipt.pk}')
