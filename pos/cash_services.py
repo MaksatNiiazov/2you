@@ -4,13 +4,13 @@ from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import F, Sum
+from django.db.models import Count, F, Sum
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from audit.services import log_action
 from core.permissions import require_store_permission, user_has_store_permission
-from .models import CashDrawer, CashReset, RefundPayment, SalePayment
+from .models import CashDrawer, CashReset, RefundPayment, SalePayment, SaleReceipt
 
 DAY = timedelta(days=1)
 
@@ -108,7 +108,15 @@ def cash_summary(*, store, day, actor):
         require_store_permission(actor, store, "pos.history.view")
     sync_cash_drawer(store)
     flows = _flows(store, day, day + DAY, cashier=None if all_cashiers else actor)
+    receipts = SaleReceipt.objects.filter(
+        store=store, created_at__gte=_midnight(day), created_at__lt=_midnight(day + DAY),
+    ).exclude(cancellation__created_at__lt=_midnight(day + DAY))
+    if not all_cashiers:
+        receipts = receipts.filter(cashier=actor)
+    sales = receipts.aggregate(count=Count("pk"), amount=Sum("total_amount"))
     result = {
+        "count": sales["count"],
+        "average": sales["amount"] / sales["count"] if sales["count"] else Decimal(0),
         "cash": flows["cash"], "card": flows["card"], "qr": flows["online"],
         "total": sum(flows.values()), "all_cashiers": all_cashiers,
     }

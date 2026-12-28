@@ -36,8 +36,19 @@ class DailyCashTests(PosFixture, TestCase):
         page = self.client.get(self.url, {"type": "REFUND"})
         daily = page.context["daily"]
         self.assertEqual([daily[k] for k in ("cash", "card", "qr", "total", "expected")], [20, 12, 8, 40, 20])
+        self.assertEqual((daily["count"], daily["average"]), (2, 25))
         self.assertFalse(daily["auto_reset"])
         self.assertContains(page, "Включить автосписание")
+
+    def test_desktop_totals_refresh_after_sale(self):
+        url = reverse("pos:current_cash", args=[self.store.pk])
+        self.assertContains(self.client.get(reverse("pos:home", args=[self.store.pk])), url)
+        self.assertEqual(self.client.get(url).context["daily"]["count"], 0)
+        self.sale()
+        response = self.client.get(url)
+        self.assertEqual(response.context["daily"]["count"], 1)
+        self.assertContains(response, "20 сом")
+        self.assertIn("no-store", response["Cache-Control"])
 
     def test_overnight_carry_and_reversal_date(self):
         receipt = self.sale()

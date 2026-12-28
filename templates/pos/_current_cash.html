@@ -1,0 +1,11 @@
+<a href="{% url 'pos:history' store.id %}#daily-cash">
+    {% if daily.all_cashiers %}Сегодня{% else %}Мои итоги{% endif %} →
+    <small>на {% now "H:i" %}</small>
+</a>
+<div>Продаж<strong>{{ daily.count }}</strong></div>
+<div>Выручка<strong>{{ daily.total|floatformat:"-2g" }} сом</strong></div>
+<div title="Средняя сумма продажи без отмен, до возвратов">Средний чек<strong>{{ daily.average|floatformat:"-2g" }} сом</strong></div>
+<div>Наличные<strong>{{ daily.cash|floatformat:"-2g" }} сом</strong></div>
+<div>Карта<strong>{{ daily.card|floatformat:"-2g" }} сом</strong></div>
+<div>QR / онлайн<strong>{{ daily.qr|floatformat:"-2g" }} сом</strong></div>
+{% if daily.all_cashiers %}<div>В кассе наличными<strong>{{ daily.expected|floatformat:"-2g" }} сом</strong></div>{% endif %}

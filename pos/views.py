@@ -9,7 +9,8 @@ from django.db.models import Prefetch, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.cache import never_cache
 
 from accounts.services import authenticate_cashier_for_store, get_cashiers_for_store
 from catalog.services import format_barcode_display, get_variant_by_barcode, search_variants
@@ -633,6 +634,16 @@ def history(request, store_id):
             "query_params": query_params,
         },
     )
+
+
+@login_required
+@require_GET
+@never_cache
+def current_cash(request, store_id):
+    store = _resolve_store(request, store_id)
+    require_store_permission(request.user, store, "pos.sale.create")
+    daily = cash_summary(store=store, day=timezone.localdate(), actor=request.user)
+    return render(request, "pos/_current_cash.html", {"daily": daily, "store": store})
 
 
 @login_required

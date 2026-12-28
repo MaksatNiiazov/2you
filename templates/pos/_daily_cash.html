@@ -1,6 +1,6 @@
 <details class="card daily-cash" id="daily-cash">
     <summary>
-        <span>{% if daily.all_cashiers %}Итоги дня{% else %}Мои итоги дня{% endif %}<strong>{{ daily.total|floatformat:"-2g" }} сом</strong></span>
+        <span>{% if daily.all_cashiers %}Итоги дня{% else %}Мои итоги дня{% endif %} · Продаж {{ daily.count }}<strong>{{ daily.total|floatformat:"-2g" }} сом</strong></span>
         {% if daily.all_cashiers %}
             <span>В кассе наличными<strong>{{ daily.expected|floatformat:"-2g" }} сом</strong></span>
         {% endif %}
@@ -8,6 +8,8 @@
     <div class="daily-body">
         <p class="help-text">{{ history_day|date:"d.m.Y" }} · {% if daily.all_cashiers %}Все кассиры{% else %}Ваши операции{% endif %} · С учётом возвратов и отмен, без фильтров списка.</p>
         <dl>
+            <div><dt>Продаж без отмен</dt><dd>{{ daily.count }}</dd></div>
+            <div><dt>Средний чек до возвратов</dt><dd>{{ daily.average|floatformat:"-2g" }} сом</dd></div>
             <div><dt>Наличные за день</dt><dd>{{ daily.cash|floatformat:"-2g" }} сом</dd></div>
             <div><dt>Безнал по карте</dt><dd>{{ daily.card|floatformat:"-2g" }} сом</dd></div>
             <div><dt>QR / онлайн</dt><dd>{{ daily.qr|floatformat:"-2g" }} сом</dd></div>

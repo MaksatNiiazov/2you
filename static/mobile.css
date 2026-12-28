@@ -191,3 +191,16 @@
 .daily-body dd {margin:0;font-weight:700;text-align:right}
 .daily-body .help-text {margin:5px 0}
 .daily-body form button {margin-top:6px}
+
+.app .cash-strip {display:none}
+@media screen and (min-width:701px) {
+  .app .cash-strip {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;padding:12px 6px;row-gap:12px;margin-bottom:16px;min-height:78px}
+  .cash-strip>* {padding:0 12px;overflow-wrap:anywhere;line-height:1.4}
+  .cash-strip>div {border-left:1px solid var(--border);color:var(--text-muted);font-size:12px}
+  .cash-strip strong {display:block;font-size:15px;color:var(--text);font-variant-numeric:tabular-nums}
+  .cash-strip a {color:var(--primary);font-weight:700;font-size:14px}
+  .cash-strip small {display:block;color:var(--text-muted);font-weight:500}
+}
+@media screen and (min-width:1280px) {
+  .app .cash-strip {grid-template-columns:1fr .8fr repeat(5,1.2fr) 1.5fr}
+}

@@ -4,6 +4,38 @@
 {% block page_subtitle %}Сканируйте товары и оформляйте продажу{% endblock %}
 
 {% block content %}
+{% if can_view_history %}
+<section class="card cash-strip" aria-label="Текущие итоги" data-current-cash="{% url 'pos:current_cash' store.id %}">
+    <a href="{% url 'pos:history' store.id %}#daily-cash">Итоги дня →</a>
+</section>
+<script>
+(() => {
+    const strip = document.querySelector('[data-current-cash]');
+    const desktop = matchMedia('(min-width: 701px)');
+    let loading = false;
+    async function refresh() {
+        if (loading || document.hidden || !desktop.matches) return;
+        loading = true;
+        try {
+            const response = await fetch(strip.dataset.currentCash, {redirect: 'error', cache: 'no-store'});
+            if (!response.ok) throw new Error('Не удалось загрузить итоги');
+            strip.innerHTML = await response.text();
+        } catch {
+            strip.replaceChildren(Object.assign(document.createElement('a'), {
+                href: "{% url 'pos:history' store.id %}#daily-cash",
+                textContent: 'Итоги не обновились. Открыть историю →'
+            }));
+        } finally {
+            loading = false;
+        }
+    }
+    window.addEventListener('pageshow', refresh);
+    desktop.addEventListener('change', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    setInterval(refresh, 60000);
+})();
+</script>
+{% endif %}
 <div class="pos-layout">
     <div class="pos-main">
         <div class="card pos-card pos-search-card">
