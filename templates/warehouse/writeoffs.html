@@ -9,14 +9,14 @@
         {% csrf_token %}
         <input type="hidden" name="action" value="add" />
         <div class="field">
-            <label>Поиск (штрихкод или название)</label>
-            <input type="text" name="barcode" autofocus autocomplete="off" data-lookup-url="{% url 'warehouse:lookup' store.id %}" id="writeoff-barcode-input" />
+            <label for="writeoff-barcode-input">Поиск (штрихкод или название)</label>
+            <input type="text" name="barcode" required {% if not rows %}autofocus{% endif %} autocomplete="off" data-lookup-url="{% url 'warehouse:lookup' store.id %}" id="writeoff-barcode-input" />
             <div class="help-text text-danger is-hidden" id="writeoff-lookup-error" role="alert"></div>
             <div class="lookup-results is-hidden" id="writeoff-lookup-results"></div>
         </div>
         <div class="field">
-            <label>Количество</label>
-            <input type="number" name="qty" value="1" min="1" />
+            <label for="writeoff-qty">Количество</label>
+            <input type="number" name="qty" id="writeoff-qty" required value="1" min="1" />
         </div>
         <div class="card-actions">
             <button class="btn" type="submit">Добавить</button>
@@ -30,7 +30,7 @@
         <h3>Позиции для списания</h3>
         <p class="help-text">Чтобы удалить позицию, установите количество 0 и нажмите "Обновить".</p>
         <div class="table-wrap warehouse-operation-table-wrap">
-        <table class="table warehouse-operation-table">
+        <table class="table warehouse-operation-table writeoff-lines">
             <thead>
                 <tr>
                     <th>Товар</th>
@@ -51,7 +51,7 @@
                         <td>{{ row.variant.size.name }}</td>
                         <td>{{ row.barcode_display }}</td>
                         <td>{{ row.variant.on_hand_qty }}</td>
-                        <td><input type="number" name="qty_{{ row.variant.id }}" aria-label="Количество · {{ row.variant.product.name }} · {{ row.variant.size.name }}" value="{{ row.qty }}" min="0" /></td>
+                        <td><input type="number" name="qty_{{ row.variant.id }}" aria-label="Количество · {{ row.variant.product.name }} · {{ row.variant.size.name }}" value="{{ row.qty }}" min="0" required max="{{ row.variant.on_hand_qty }}" /></td>
                     </tr>
                 {% empty %}
                     <tr><td colspan="7">Позиции не добавлены.</td></tr>
@@ -60,13 +60,13 @@
         </table>
         </div>
         <div class="field mt-12">
-            <label>Причина списания</label>
-            <textarea name="reason" rows="3" placeholder="Например: порча, истекший срок, пересортица"></textarea>
+            <label for="writeoff-reason">Причина списания</label>
+            <textarea name="reason" id="writeoff-reason" required rows="2" placeholder="Например: порча, истекший срок, пересортица">{{ reason }}</textarea>
         </div>
         <div class="card-actions">
-            <button class="btn btn-secondary" name="action" value="update" type="submit" {% if not rows %}disabled{% endif %}>Обновить</button>
-            <button class="btn btn-secondary" name="action" value="clear" type="submit" {% if not rows %}disabled{% endif %}>Очистить</button>
-            <button class="btn btn-danger" name="action" value="confirm" type="submit" onclick="return confirm('Подтвердить списание?');" {% if not rows %}disabled{% endif %}>Подтвердить списание</button>
+            <button class="btn btn-secondary" name="action" value="update" formnovalidate type="submit" {% if not rows %}disabled{% endif %}>Обновить</button>
+            <button class="btn btn-secondary" name="action" value="clear" formnovalidate type="submit" {% if not rows %}disabled{% endif %}>Очистить</button>
+            <button class="btn btn-danger" name="action" value="confirm" type="submit" onclick="return this.form.reportValidity() && confirm('Подтвердить списание?');" {% if not rows %}disabled{% endif %}>Подтвердить списание</button>
         </div>
     </form>
 </div>
@@ -110,7 +110,7 @@
             resultsEl.innerHTML = '';
             clearError();
             if (submit) {
-                form.submit();
+                form.requestSubmit();
             }
         }
 
@@ -122,51 +122,28 @@
                 return;
             }
 
-            const rows = results.map((item) => {
-                const barcodeLabel = item.barcode_display || item.barcode;
-                return `
-                    <tr>
-                        <td>${item.product}</td>
-                        <td>${item.color}</td>
-                        <td>${item.print || "—"}</td>
-                        <td>${item.size}</td>
-                        <td>${barcodeLabel}</td>
-                        <td>${item.stock}</td>
-                        <td><button type="button" class="btn btn-secondary" data-barcode="${item.barcode}">Выбрать</button></td>
-                    </tr>
-                `;
-            }).join('');
-
-            resultsEl.innerHTML = `
-                <table class="table">
-                    <thead>
-                        <tr>
-                            <th>Товар</th>
-                            <th>Цвета</th>
-                            <th>Принт</th>
-                            <th>Размер</th>
-                            <th>Штрихкод</th>
-                            <th>Остаток</th>
-                            <th>Действие</th>
-                        </tr>
-                    </thead>
-                    <tbody>${rows}</tbody>
-                </table>
-            `;
+            resultsEl.replaceChildren();
+            for (const item of results) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'writeoff-option';
+                const title = document.createElement('strong');
+                title.textContent = item.product;
+                const detail = document.createElement('small');
+                detail.textContent = [item.color, item.print, item.size, item.barcode_display || item.barcode]
+                    .filter(Boolean).join(' · ');
+                const stock = document.createElement('span');
+                stock.textContent = item.stock + ' шт.';
+                button.disabled = item.stock <= 0;
+                button.append(title, detail, stock);
+                button.addEventListener('click', () => selectVariant(item, true));
+                resultsEl.append(button);
+            }
             resultsEl.classList.remove('is-hidden');
-            resultsEl.querySelectorAll('button[data-barcode]').forEach((button) => {
-                button.addEventListener('click', () => {
-                    const barcode = button.getAttribute('data-barcode');
-                    const item = lastResults.find((row) => row.barcode === barcode);
-                    if (item) {
-                        selectVariant(item, true);
-                    }
-                });
-            });
 
             if (isLikelyBarcode(query)) {
                 const exact = results.find((row) => row.barcode === query || row.barcode_display === query);
-                if (exact && results.length === 1) {
+                if (exact && exact.stock > 0 && results.length === 1) {
                     selectVariant(exact, true);
                 }
             }
@@ -225,7 +202,7 @@
                 event.preventDefault();
                 return;
             }
-            if (selectedBarcode && selectedBarcode === value) {
+            if (isLikelyBarcode(value) || (selectedBarcode && selectedBarcode === value)) {
                 return;
             }
             const exact = lastResults.find((row) => row.barcode === value || row.barcode_display === value);

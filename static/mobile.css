@@ -117,3 +117,49 @@
   .app .phone-cards .product-variants-table td:last-child::before {display:none}
   .app .phone-cards .product-variants-table .btn {width:100%}
 }
+
+.history-feed, .history-mobile-count {display:none}
+@media screen and (max-width:700px) {
+  .app .pos-history-table-card, .history-desktop-summary, .pos-history-date-form label {display:none}
+  .app .pos-history-day-nav {padding:8px;gap:6px;margin-bottom:8px}
+  .app .pos-history-date-form {margin:0}
+  .app .pos-history-filters {margin-bottom:10px!important}
+  .app .pos-history-filters-summary {min-height:48px;padding:8px 12px}
+  .history-mobile-count {display:inline;font-size:12px;color:var(--text-muted);font-weight:500}
+  .history-feed {display:block;list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+  .history-feed li+li {border-top:1px solid var(--border)}
+  .history-feed .history-entry {
+    display:grid;grid-template-columns:auto minmax(0,1fr) fit-content(44%) auto;gap:9px;
+    align-items:center;min-height:58px;padding:8px 12px;font-size:14px;line-height:1.35;
+    color:var(--text);text-decoration:none;font-variant-numeric:tabular-nums;
+  }
+  .history-feed a:active,.history-feed a:focus-visible {background:var(--accent-soft);outline-offset:-2px}
+  .history-feed a::after {content:"";width:6px;height:6px;border:solid var(--text-muted);border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
+  .history-entry time,.history-entry small {color:var(--text-muted);font-size:12px}
+  .history-entry time {text-align:center}
+  .history-entry small {display:block;margin-top:2px;font-weight:500}
+  .history-description {min-width:0;overflow-wrap:anywhere}
+  .history-description small {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .history-amount {font-weight:700;text-align:right;overflow-wrap:anywhere}
+  .history-reversal,.history-amount small {color:var(--danger)}
+  .history-feed div.history-entry .history-description {grid-column:2/-1}
+  @media (max-width:370px) {
+    .history-feed .history-entry {padding:7px;gap:6px;font-size:13px}
+  }
+}
+
+#writeoff-lookup-results {position:static;max-height:42vh;overflow:auto}
+.lookup-results .writeoff-option {display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto;text-align:left;align-items:center;gap:3px 8px;padding:10px;background:var(--surface);color:var(--text);font:inherit;border:0;border-bottom:1px solid var(--border);cursor:pointer;overflow-wrap:anywhere}
+.writeoff-option small {grid-column:1;color:var(--text-muted)}
+.writeoff-option span {grid-column:2;grid-row:1/3;font-weight:600}
+.writeoff-option:disabled {opacity:.65;cursor:default}
+.writeoff-option:enabled:is(:hover,:focus-visible) {background:var(--accent-soft)}
+@media screen and (max-width:700px) {
+  .app .phone-cards .writeoff-lines tbody tr {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px}
+  .app .phone-cards .writeoff-lines tbody tr td {padding:0}
+  .writeoff-lines td:first-child {grid-column:1/-1;font-weight:700}
+  .writeoff-lines td:first-child::before {display:none!important}
+  .writeoff-lines td:nth-child(5) {grid-column:1/3}
+  .writeoff-lines td:last-child {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .app .phone-cards .writeoff-lines input[type=number] {width:50%}
+}

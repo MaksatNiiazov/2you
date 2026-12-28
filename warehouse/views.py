@@ -12,7 +12,7 @@ from catalog.services import (
     search_variants,
     variant_search_filter,
 )
-from core.exceptions import PermissionDenied
+from core.exceptions import ConflictError, InsufficientStockError, NotFoundError, PermissionDenied
 from core.models import Store
 from core.permissions import require_store_permission, user_has_store_permission
 from core.utils import build_page_window, get_accessible_stores, paginate_queryset
@@ -280,62 +280,60 @@ def writeoffs(request, store_id):
     store = _resolve_store(request, store_id)
     require_store_permission(request.user, store, "warehouse.writeoff")
 
-    items = _normalize_item_map(_get_session_map(request, _writeoff_key(store_id)))
-    items, variant_map = _load_variants(store, items)
-    if items:
-        _set_session_map(request, _writeoff_key(store_id), items)
-
+    key = _writeoff_key(store_id)
+    reason_key = f"{key}_reason"
+    items, variant_map = _load_variants(store, _normalize_item_map(_get_session_map(request, key)))
     if request.method == "POST":
         action = request.POST.get("action")
-        if action == "add":
-            barcode = request.POST.get("barcode", "").strip()
-            try:
-                qty = int(request.POST.get("qty", "1"))
-            except ValueError:
-                qty = 1
-            if not barcode:
-                messages.error(request, "Нужен штрихкод или название.")
-                return redirect("warehouse:writeoffs", store_id=store.id)
-            if qty <= 0:
-                messages.error(request, "Некорректное количество.")
-                return redirect("warehouse:writeoffs", store_id=store.id)
-            try:
-                variant = get_variant_by_barcode(barcode)
-            except Exception:
-                messages.error(request, "Товар не найден.")
-                return redirect("warehouse:writeoffs", store_id=store.id)
-            if variant.store_id != store.id:
-                messages.error(request, "Вариант не относится к магазину.")
-                return redirect("warehouse:writeoffs", store_id=store.id)
-            items[variant.id] = items.get(variant.id, 0) + qty
-            _set_session_map(request, _writeoff_key(store_id), items)
-            return redirect("warehouse:writeoffs", store_id=store.id)
-
-        items = _apply_qty_updates(request, items)
         if action == "clear":
-            _set_session_map(request, _writeoff_key(store_id), {})
+            request.session.pop(key, None)
+            request.session.pop(reason_key, None)
             return redirect("warehouse:writeoffs", store_id=store.id)
-        if action == "confirm":
-            reason = request.POST.get("reason", "").strip()
-            try:
-                create_writeoff(
-                    store=store,
-                    warehouse=store.warehouse,
-                    reason=reason,
-                    items=[{"variant": variant_id, "qty": qty} for variant_id, qty in items.items()],
-                    actor=request.user,
-                )
-            except Exception as exc:
-                messages.error(request, str(exc))
+        if action in ("update", "confirm"):
+            request.session[reason_key] = request.POST.get("reason", "").strip()
+        try:
+            if action == "add":
+                barcode = request.POST.get("barcode", "").strip()
+                qty = int(request.POST.get("qty", "1"))
+                if qty <= 0:
+                    raise ValueError
+                variant = get_variant_by_barcode(barcode)
+                if variant.store_id != store.id or not variant.is_active or not variant.product.is_active:
+                    raise ConflictError("Вариант недоступен в этом магазине.")
+                total = items.get(variant.pk, 0) + qty
+                if total > variant.on_hand_qty:
+                    raise InsufficientStockError(f"Недостаточно товара. На складе {variant.on_hand_qty} шт.")
+                items[variant.pk] = total
+            elif action in ("update", "confirm"):
+                updated = {pk: int(request.POST.get(f"qty_{pk}", qty)) for pk, qty in items.items()}
+                if any(qty < 0 for qty in updated.values()):
+                    raise ValueError
+                items = {pk: qty for pk, qty in updated.items() if qty}
             else:
-                _set_session_map(request, _writeoff_key(store_id), {})
-                messages.success(request, "Списание подтверждено.")
-            return redirect("warehouse:writeoffs", store_id=store.id)
-
-        _set_session_map(request, _writeoff_key(store_id), items)
+                raise ConflictError("Неизвестное действие.")
+        except ValueError:
+            messages.error(request, "Проверьте количество. Укажите целое число.")
+        except NotFoundError:
+            messages.error(request, "Товар не найден.")
+        except (ConflictError, InsufficientStockError) as exc:
+            messages.error(request, str(exc))
+        else:
+            _set_session_map(request, key, items)
+            if action == "confirm":
+                try:
+                    create_writeoff(
+                        store=store, warehouse=store.warehouse, reason=request.session[reason_key],
+                        items=[{"variant": pk, "qty": qty} for pk, qty in items.items()],
+                        actor=request.user,
+                    )
+                except (ConflictError, NotFoundError, InsufficientStockError) as exc:
+                    messages.error(request, str(exc))
+                else:
+                    request.session.pop(key, None)
+                    request.session.pop(reason_key, None)
+                    messages.success(request, "Списание подтверждено.")
         return redirect("warehouse:writeoffs", store_id=store.id)
 
-    items, variant_map = _load_variants(store, items)
     rows = [
         {
             "variant": variant_map[variant_id],
@@ -349,7 +347,7 @@ def writeoffs(request, store_id):
     return render(
         request,
         "warehouse/writeoffs.html",
-        {"store": store, "rows": rows},
+        {"store": store, "rows": rows, "reason": request.session.get(reason_key, "")},
     )
 
 

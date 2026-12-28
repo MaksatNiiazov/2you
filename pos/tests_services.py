@@ -369,3 +369,23 @@ class ConcurrentFinancialTests(PosFixture, TransactionTestCase):
         self.assertEqual(StockMovement.objects.filter(reason="cancellation").count(), 1)
         self.variant.refresh_from_db()
         self.assertEqual(self.variant.on_hand_qty, 20)
+
+
+class MobileHistoryTests(PosFixture, TestCase):
+    def test_history_links_sale_and_refund_to_receipt(self):
+        self.client.force_login(self.user)
+        session = self.client.session
+        session["active_store_id"] = self.store.pk
+        session.save()
+        receipt = self.sale()
+        self.refund(receipt)
+        url = reverse("pos:history", args=[self.store.pk])
+        page = self.client.get(url)
+        self.assertContains(page, 'class="history-entry"', count=3)
+        self.assertContains(page, f'Продажа №{receipt.pk}')
+        self.assertContains(page, f'Возврат №{receipt.pk}')
+        self.assertContains(page, '−10 сом')
+        self.assertContains(page, reverse("pos:receipt", args=[self.store.pk, receipt.pk]), count=4)
+        sales = self.client.get(url, {"type": "SALE"})
+        self.assertContains(sales, 'class="history-entry"', count=1)
+        self.assertNotContains(sales, f'Возврат №{receipt.pk}')

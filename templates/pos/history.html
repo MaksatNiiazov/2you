@@ -10,7 +10,7 @@
         <span>{% if history_day == today %}Сегодня{% else %}Выбранный день{% endif %}</span>
         <strong>{{ history_day|date:"d.m.Y" }}</strong>
         {% if history_day != today %}<a class="pos-history-today-link" href="{{ today_url }}">К сегодняшнему дню</a>{% endif %}
-        <small>
+        <small class="history-desktop-summary">
             {% if cashier_id %}Выбранный кассир{% elif can_view_all_cashiers %}Все кассиры{% else %}Ваши операции{% endif %}
             · {{ selected_type_label }} · Всего: {{ page_obj.paginator.count }}
         </small>
@@ -26,7 +26,7 @@
         {% endfor %}
         <div class="field">
             <label for="history-day-input">Перейти к дате</label>
-            <input id="history-day-input" type="date" name="day" value="{{ history_day|date:'Y-m-d' }}" required />
+            <input id="history-day-input" aria-label="Перейти к дате" type="date" name="day" value="{{ history_day|date:'Y-m-d' }}" required />
         </div>
         <button class="btn" type="submit">Открыть</button>
     </form>
@@ -34,7 +34,7 @@
 <details class="card mb-18 pos-history-filters">
     <summary class="pos-history-filters-summary">
         <span class="pos-history-filter-summary-copy">
-            <strong>Фильтры</strong>
+            <strong>Фильтры <span class="history-mobile-count">· Операций {{ page_obj.paginator.count }}</span></strong>
             <small>
                 {% if history_day == today %}Сегодня{% else %}{{ history_day|date:"d.m.Y" }}{% endif %}
                 · {% if cashier_id %}{{ selected_cashier_label }}{% elif can_view_all_cashiers %}Все кассиры{% else %}Ваши операции{% endif %}
@@ -101,6 +101,34 @@
 </details>
 
 {% if operations %}
+    <ul class="history-feed" aria-label="Операции кассы">
+        {% for op in operations %}
+            <li>
+                {% if op.receipt_id %}
+                <a class="history-entry" href="{% url 'pos:receipt' store.id op.receipt_id %}">
+                {% else %}
+                <div class="history-entry">
+                {% endif %}
+                    <time datetime="{{ op.timestamp|date:'c' }}">
+                        {% if not date_from or date_from != date_to %}<small>{{ op.timestamp|date:"d.m.y" }}</small>{% endif %}
+                        {{ op.timestamp|date:"H:i" }}
+                    </time>
+                    <span class="history-description">
+                        <strong>{{ op.type_label }}{% if op.receipt_id %} №{{ op.receipt_id }}{% else %} №{{ op.cash_desk.id }}{% endif %}</strong>
+                        <small>{{ op.user|default:"—" }}{% if op.payments %} · {% for payment in op.payments %}{{ payment.method }}{% if not forloop.last %} + {% endif %}{% endfor %}{% endif %}</small>
+                    </span>
+                    {% if op.receipt_id %}
+                        <span class="history-amount{% if op.type != 'SALE' %} history-reversal{% endif %}">
+                            {% if op.type == 'SALE' %}{{ op.totals.total|floatformat:"-2g" }}{% elif op.type == 'REFUND' %}−{{ op.totals.total|floatformat:"-2g" }}{% else %}−{{ op.receipt_total|floatformat:"-2g" }}{% endif %} сом
+                            {% if op.type == 'SALE' and op.receipt_status != 'completed' %}<small>{{ op.receipt_status_label }}</small>{% endif %}
+                        </span>
+                </a>
+                    {% else %}
+                </div>
+                    {% endif %}
+            </li>
+        {% endfor %}
+    </ul>
     <div class="card pos-history-table-card">
         <div class="table-wrap">
             <table class="table pos-history-table">
