@@ -8,6 +8,7 @@ urlpatterns = [
     path("", views.store_select, name="store_select"),
     path("history/", views.history_store_select, name="history_store_select"),
     path("history/<int:store_id>/", views.history, name="history"),
+    path("history/<int:store_id>/auto-reset/", views.change_cash_reset, name="cash_reset"),
     path("store/<int:store_id>/", views.pos_home, name="home"),
     path("store/<int:store_id>/lookup/", views.variant_lookup, name="lookup"),
     path("store/<int:store_id>/add/", views.add_to_cart, name="add"),

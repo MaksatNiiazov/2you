@@ -101,6 +101,7 @@
             <div class="card-header">
                 <div>
                     <h3>Касса и чеки</h3>
+                    {% if can_view_history %}<a class="btn btn-secondary" href="{% url 'pos:history' store.id %}#daily-cash">Итоги дня</a>{% endif %}
                     <div class="help-text">Управление сменой и быстрый переход к чеку.</div>
                 </div>
             </div>

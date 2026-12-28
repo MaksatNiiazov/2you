@@ -17,6 +17,7 @@ from core.exceptions import NotFoundError, PermissionDenied
 from core.models import Store
 from core.permissions import require_store_permission, user_has_store_permission
 from core.utils import build_page_window, paginate_queryset
+from pos.cash_services import cash_summary, set_auto_reset, sync_cash_drawer
 from pos.models import (
     CashDeskSession,
     ReceiptCancellation,
@@ -179,6 +180,20 @@ def history_store_select(request):
     if active_store:
         return redirect("pos:history", store_id=active_store.id)
     return redirect("core:store_select")
+
+
+@login_required
+@require_POST
+def change_cash_reset(request, store_id):
+    store = _resolve_store(request, store_id)
+    value = request.POST.get("enabled")
+    if value not in ("0", "1"):
+        messages.error(request, "Выберите режим автосписания.")
+    else:
+        set_auto_reset(store=store, actor=request.user, enabled=value == "1")
+        messages.success(request, "Автосписание включено со следующей полуночи." if value == "1"
+                         else "Автосписание отключено. Остаток будет переноситься на следующий день.")
+    return redirect("pos:history", store_id=store.pk)
 
 
 @login_required
@@ -600,6 +615,8 @@ def history(request, store_id):
             "date_to": date_to_raw,
             "today": today,
             "history_day": history_day,
+            "daily": cash_summary(store=store, day=history_day, actor=request.user)
+            if date_from == date_to and history_day <= today else None,
             "previous_day_url": _day_url(history_day - timedelta(days=1)),
             "today_url": _day_url(today),
             "next_day_url": _day_url(history_day + timedelta(days=1)),
@@ -623,6 +640,7 @@ def pos_home(request, store_id):
     store = _resolve_store(request, store_id)
     require_store_permission(request.user, store, "pos.sale.create")
 
+    sync_cash_drawer(store)
     cashdesk_open = store.cash_desks.filter(status="open").select_related("opened_by").first()
     can_open_cashdesk = user_has_store_permission(request.user, store, "pos.cashdesk.open")
     can_close_cashdesk = user_has_store_permission(request.user, store, "pos.cashdesk.close")
@@ -654,6 +672,7 @@ def pos_home(request, store_id):
             "items": items,
             "subtotal": subtotal,
             "cashdesk_open": cashdesk_open,
+            "can_view_history": _can_view_history(request.user, store),
             "can_open_cashdesk": can_open_cashdesk,
             "can_sell_without_shift": can_sell_without_shift,
             "cashiers": get_cashiers_for_store(store) if can_open_cashdesk and not cashdesk_open else [],

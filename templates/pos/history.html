@@ -31,6 +31,7 @@
         <button class="btn" type="submit">Открыть</button>
     </form>
 </nav>
+{% if daily %}{% include "pos/_daily_cash.html" %}{% endif %}
 <details class="card mb-18 pos-history-filters">
     <summary class="pos-history-filters-summary">
         <span class="pos-history-filter-summary-copy">

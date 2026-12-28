@@ -157,3 +157,20 @@ class ReceiptCancellation(TimeStampedModel):
     class Meta:
         verbose_name = "Отмена чека"
         verbose_name_plural = "Отмены чеков"
+
+
+class CashDrawer(TimeStampedModel):
+    store = models.OneToOneField(Store, on_delete=models.PROTECT, related_name="cash_drawer")
+    # Null means that cash carries over until the administrator enables a reset.
+    next_reset = models.DateField(null=True, blank=True)
+
+
+class CashReset(TimeStampedModel):
+    store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="cash_resets")
+    day = models.DateField()
+    opening_before_reset = models.DecimalField(max_digits=20, decimal_places=2)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["store", "day"], name="unique_cash_reset_per_day")
+        ]
