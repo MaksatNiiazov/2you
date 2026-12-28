@@ -332,7 +332,7 @@
                             </td>
                             <td>
                                 <strong>{{ item.variant.product.name }}</strong>
-                                <div class="help-text">{{ item.variant.color_label }}{% if item.variant.print_label %} · Принт: {{ item.variant.print_label }}{% endif %} / {{ item.variant.size.name }}</div>
+                                <div class="help-text"><span class="variant-color">{{ item.variant.color_label }}</span>{% if item.variant.print_label %} · Принт: {{ item.variant.print_label }}{% endif %} <span class="variant-size">{{ item.variant.size.name }}</span></div>
                             </td>
                             <td>{{ item.barcode_display }}</td>
                             <td>{{ item.price }} {{ currency_label }}</td>
@@ -559,7 +559,7 @@
                 product.textContent = item.product || 'Без названия';
                 const variant = document.createElement('span');
                 variant.className = 'help-text';
-                variant.textContent = [item.color, item.print ? `Принт: ${item.print}` : '', item.size, barcodeLabel].filter(Boolean).join(' · ');
+                variant.append(variantSummary(item), ' · ', barcodeLabel);
                 main.append(product, variant);
 
                 const stock = document.createElement('span');

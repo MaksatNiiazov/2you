@@ -25,7 +25,7 @@
     <div class="card-header">
         <div>
             <h3>Фильтр по товару</h3>
-            <div class="help-text">{{ selected_variant.product.name }} / {{ selected_variant.color_label }}{% if selected_variant.print_label %} · Принт: {{ selected_variant.print_label }}{% endif %} / {{ selected_variant.size.name }}</div>
+            <div class="help-text">{{ selected_variant.product.name }} / <span class="variant-color">{{ selected_variant.color_label }}</span>{% if selected_variant.print_label %} · Принт: {{ selected_variant.print_label }}{% endif %} <span class="variant-size">{{ selected_variant.size.name }}</span></div>
             <div class="help-text">Штрихкод: {{ selected_variant.barcode }}</div>
         </div>
         <div class="card-actions">
@@ -59,9 +59,9 @@
                 <tr>
                     <td class="movement-date">{{ movement.created_at|date:"d.m.Y H:i" }}</td>
                     <td>{{ movement.variant.product.name }}</td>
-                    <td>{{ movement.variant.color_label }}</td>
+                    <td><span class="variant-color">{{ movement.variant.color_label }}</span></td>
                     <td>{{ movement.variant.print_label|default:"—" }}</td>
-                    <td>{{ movement.variant.size.name }}</td>
+                    <td><span class="variant-size">{{ movement.variant.size.name }}</span></td>
                     <td>{{ movement.variant.barcode }}</td>
                     <td>
                         {% if movement.delta < 0 %}

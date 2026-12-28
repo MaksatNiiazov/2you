@@ -69,8 +69,8 @@
                         </td>
                         <td>{{ row.variant.store.name }}</td>
                         <td class="variant-description-cell">
-                            <div>{{ row.variant.color_label }}</div>
-                            <div class="help-text">Принт: {{ row.variant.print_label|default:"—" }} · Размер: {{ row.variant.size.name }}</div>
+                            <div><span class="variant-color">{{ row.variant.color_label }}</span> <span class="variant-size">{{ row.variant.size.name }}</span></div>
+                            <div class="help-text">Принт: {{ row.variant.print_label|default:"—" }}</div>
                         </td>
                         <td>{{ row.barcode_display }}</td>
                         <td>

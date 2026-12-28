@@ -46,9 +46,9 @@
                 {% for row in rows %}
                     <tr>
                         <td>{{ row.variant.product.name }}</td>
-                        <td>{{ row.variant.color_label }}</td>
+                        <td><span class="variant-color">{{ row.variant.color_label }}</span></td>
                         <td>{{ row.variant.print_label|default:"—" }}</td>
-                        <td>{{ row.variant.size.name }}</td>
+                        <td><span class="variant-size">{{ row.variant.size.name }}</span></td>
                         <td>{{ row.barcode_display }}</td>
                         <td>{{ row.variant.on_hand_qty }}</td>
                         <td><input type="number" name="qty_{{ row.variant.id }}" aria-label="Количество · {{ row.variant.product.name }} · {{ row.variant.size.name }}" value="{{ row.qty }}" min="0" required max="{{ row.variant.on_hand_qty }}" /></td>
@@ -130,8 +130,7 @@
                 const title = document.createElement('strong');
                 title.textContent = item.product;
                 const detail = document.createElement('small');
-                detail.textContent = [item.color, item.print, item.size, item.barcode_display || item.barcode]
-                    .filter(Boolean).join(' · ');
+                detail.append(variantSummary(item), ' · ', item.barcode_display || item.barcode);
                 const stock = document.createElement('span');
                 stock.textContent = item.stock + ' шт.';
                 button.disabled = item.stock <= 0;

@@ -173,3 +173,53 @@
 }
 
 @media(max-width:850px){body.nav-open{overflow:hidden}}
+
+/* The same two attributes identify a variant in lists, search and checkout. */
+:root {
+  --variant-ink:#324576;
+  --variant-bg:#edf1fc;
+  --size-ink:#07594f;
+  --size-bg:#d5f3eb;
+}
+[data-theme="dark"] {
+  --variant-ink:#dce5ff;
+  --variant-bg:#31425e;
+  --size-ink:#a3f4e0;
+  --size-bg:#164d47;
+}
+body .variant-color, body .variant-size {
+  display:inline-block;
+  vertical-align:middle;
+  max-width:100%;
+  box-sizing:border-box;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  margin-block:2px;
+  padding:3px 7px;
+  border-radius:6px;
+  font-size:14px;
+  line-height:1.25;
+  font-weight:700;
+  letter-spacing:normal;
+  color:var(--variant-ink);
+  background:var(--variant-bg);
+}
+body .variant-size {
+  min-width:30px;
+  text-align:center;
+  font-weight:800;
+  color:var(--size-ink);
+  background:var(--size-bg);
+}
+body .history-option :is(.variant-color,.variant-size) {font-size:13px;padding:2px 5px}
+body :is(.variant-colors .color-trigger, #create-variant-color-ids, .color-row select, .color-options label:has(input:checked)) {
+  font-weight:700;
+  color:var(--variant-ink);
+  background-color:var(--variant-bg);
+}
+body :is(.variant-inputs select[name$="-size"], #create-variant-size-id) {
+  font-weight:800;
+  color:var(--size-ink);
+  background-color:var(--size-bg);
+}
+body .history-option {display:inline-block;max-width:100%;vertical-align:middle}

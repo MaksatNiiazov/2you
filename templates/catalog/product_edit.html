@@ -104,7 +104,7 @@
             <nav class="card-actions" aria-label="Доступные варианты">
                 {% for item in variants %}
                     <a class="btn btn-secondary" href="#variant-{{ item.pk }}">
-                        {{ item.color_label }}{% if item.print_label %} · {{ item.print_label }}{% endif %} · {{ item.size.name }}{% if not item.is_active %} (неактивен){% endif %}
+                        <span class="variant-color">{{ item.color_label }}</span>{% if item.print_label %} · {{ item.print_label }}{% endif %} <span class="variant-size">{{ item.size.name }}</span>{% if not item.is_active %} (неактивен){% endif %}
                     </a>
                 {% endfor %}
             </nav>
@@ -137,9 +137,9 @@
                 <tbody>
                     {% for variant in variants %}
                         <tr id="variant-{{ variant.pk }}">
-                            <td>{{ variant.color_label }}</td>
+                            <td><span class="variant-color">{{ variant.color_label }}</span></td>
                             <td>{{ variant.print_label|default:"—" }}</td>
-                            <td>{{ variant.size.name }}</td>
+                            <td><span class="variant-size">{{ variant.size.name }}</span></td>
                             <td>{{ variant.barcode }}</td>
                             <td>{{ variant.sell_price }}</td>
                             {% if can_view_purchase %}
@@ -165,7 +165,7 @@
             {% if color_sets %}
                 {% for color_set in color_sets %}
                     <div class="mb-12">
-                        <strong>{{ color_set.color.name }}</strong>
+                        <strong><span class="variant-color">{{ color_set.color.name }}</span></strong>
                         <div class="image-preview">
                             {% for image in color_set.images.all %}
                                 <div>

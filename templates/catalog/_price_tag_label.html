@@ -13,7 +13,7 @@
     {% endif %}
     {% if settings.show_variant or editor_preview %}
         <div class="price-tag-label__variant" data-preview="variant" {% if editor_preview and not settings.show_variant %}hidden{% endif %}>
-            {% if label %}{{ label.variant.color_label }}{% if label.variant.print_label %} / Принт: {{ label.variant.print_label }}{% endif %} / {{ label.variant.size.name }}{% else %}Цвет / Принт / Размер{% endif %}
+            {% if label %}<strong>{{ label.variant.color_label }}</strong>{% if label.variant.print_label %} / Принт: {{ label.variant.print_label }}{% endif %} / <strong>{{ label.variant.size.name }}</strong>{% else %}Цвет / Принт / Размер{% endif %}
         </div>
     {% endif %}
     {% if settings.show_barcode_image or editor_preview %}

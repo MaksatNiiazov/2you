@@ -46,3 +46,4 @@
 #scan-dialog .price-variant-result.is-selected {font:inherit}
 #scan-dialog .price-variant-current {grid-column:1/-1;color:var(--primary);font-size:12px;font-weight:700}
 #scan-dialog .price-variant-result:focus-visible {outline:3px solid var(--primary);outline-offset:2px}
+#scan-dialog .price-product-result > header .badge {flex-shrink:0;white-space:nowrap}

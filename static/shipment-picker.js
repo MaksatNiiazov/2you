@@ -91,7 +91,7 @@
         const controls = row.elements;
         const label = describe(item);
         row.setAttribute('aria-label', label);
-        row.querySelector('strong').textContent = label;
+        row.querySelector('strong').append(variantSummary(item));
         const meta = ['ШК ' + item.barcode_display];
         if (controls.purchase_price) {
             controls.purchase_price.value = item.purchase_price;

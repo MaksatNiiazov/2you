@@ -70,10 +70,10 @@
                     </td>
                     {% endif %}
                     <td class="variant-description-cell">
-                        <div>{{ row.variant.color_label }}</div>
+                        <div><span class="variant-color">{{ row.variant.color_label }}</span></div>
                         <div class="help-text">Принт: {{ row.variant.print_label|default:"—" }}</div>
                     </td>
-                    <td>{{ row.variant.size.name }}</td>
+                    <td><span class="variant-size">{{ row.variant.size.name }}</span></td>
                     <td>{{ row.variant.barcode }}</td>
                     <td>{{ row.variant.sell_price }}</td>
                     <td>{% if row.variant.on_hand_qty %}{{ row.variant.on_hand_qty }}{% else %}<span class="badge danger">0</span>{% endif %}</td>

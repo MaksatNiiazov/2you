@@ -65,7 +65,7 @@
         <h3>Изображения по цветам</h3>
         {% for color_set in color_sets %}
             <div class="mb-12">
-                <strong>{{ color_set.color.name }}</strong>
+                <strong><span class="variant-color">{{ color_set.color.name }}</span></strong>
                 <div class="image-preview">
                     {% for image in color_set.images.all %}
                         <img class="image-thumb" src="{{ image.image.url }}" alt="{{ color_set.color.name }}" />
@@ -106,9 +106,9 @@
         <tbody>
             {% for variant in variants %}
                 <tr>
-                    <td>{{ variant.color_label }}</td>
+                    <td><span class="variant-color">{{ variant.color_label }}</span></td>
                     <td>{{ variant.print_label|default:"—" }}</td>
-                    <td>{{ variant.size.name }}</td>
+                    <td><span class="variant-size">{{ variant.size.name }}</span></td>
                     <td>{{ variant.barcode }}</td>
                     <td>{{ variant.sell_price }}</td>
                     {% if can_view_purchase %}

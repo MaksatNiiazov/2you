@@ -99,9 +99,9 @@
             {% for item in items %}
                 <tr>
                     <td>{{ item.variant.product.name }}</td>
-                    <td>{{ item.variant.color_label }}</td>
+                    <td><span class="variant-color">{{ item.variant.color_label }}</span></td>
                     <td>{{ item.variant.print_label|default:"—" }}</td>
-                    <td>{{ item.variant.size.name }}</td>
+                    <td><span class="variant-size">{{ item.variant.size.name }}</span></td>
                     <td>{{ item.qty }}</td>
                     <td>{{ item.line_total }}</td>
                     <td>

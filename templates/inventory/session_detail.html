@@ -75,9 +75,9 @@
             {% for item in items %}
                 <tr>
                     <td>{{ item.variant.product.name }}</td>
-                    <td>{{ item.variant.color_label }}</td>
+                    <td><span class="variant-color">{{ item.variant.color_label }}</span></td>
                     <td>{{ item.variant.print_label|default:"—" }}</td>
-                    <td>{{ item.variant.size.name }}</td>
+                    <td><span class="variant-size">{{ item.variant.size.name }}</span></td>
                     <td>{{ item.expected_qty }}</td>
                     <td>{{ item.counted_qty }}</td>
                     <td>{{ item.difference_qty }}</td>
@@ -143,8 +143,8 @@
                 return `
                     <tr>
                         <td>${item.product}</td>
-                        <td>${item.color}</td>
-                        <td>${item.size}</td>
+                        <td>${variantBadge('color', item.color).outerHTML}</td>
+                        <td>${variantBadge('size', item.size).outerHTML}</td>
                         <td>${barcodeLabel}</td>
                         <td>${item.stock}</td>
                         <td><button type="button" class="btn btn-secondary" data-barcode="${item.barcode}">Выбрать</button></td>

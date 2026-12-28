@@ -59,9 +59,7 @@
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'price-variant-result';
-        const details = [variant.color, variant.pattern, variant.size].filter(Boolean).join(' · ');
-        const description = document.createElement('span');
-        description.textContent = details || 'Без дополнительных характеристик';
+        const description = variantSummary(variant);
         const price = document.createElement('strong');
         price.textContent = Number(variant.price).toLocaleString('ru-RU', {maximumFractionDigits: 2}) + ' ' + dialog.dataset.currency;
         const stock = document.createElement('span');
@@ -101,9 +99,7 @@
       const row = document.createElement(selected ? 'div' : 'button');
       if (!selected) row.type = 'button';
       row.className = 'price-variant-result' + (selected ? ' is-selected' : '');
-      const details = [variant.color, variant.pattern, variant.size].filter(Boolean).join(' · ');
-      const description = document.createElement('span');
-      description.textContent = details || 'Без дополнительных характеристик';
+      const description = variantSummary(variant);
       const price = document.createElement('strong');
       price.textContent = Number(variant.price).toLocaleString('ru-RU', {maximumFractionDigits:2}) + ' ' + dialog.dataset.currency;
       const stock = document.createElement('span');

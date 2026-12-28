@@ -97,7 +97,7 @@
                 <tbody>
                     {% for item in items %}
                         <tr data-cart-item="1">
-                            <td class="pos-product-cell"><strong>{{ item.variant.product.name }}</strong><div class="help-text">{{ item.variant.color_label }}{% if item.variant.print_label %} · Принт: {{ item.variant.print_label }}{% endif %} · {{ item.variant.size.name }}</div></td>
+                            <td class="pos-product-cell"><strong>{{ item.variant.product.name }}</strong><div class="help-text"><span class="variant-color">{{ item.variant.color_label }}</span>{% if item.variant.print_label %} · Принт: {{ item.variant.print_label }}{% endif %} <span class="variant-size">{{ item.variant.size.name }}</span></div></td>
                             <td>{{ item.variant.sell_price }} {{ store.business.currency_code }}</td>
                             <td>
                                 <div class="inline cart-qty">
@@ -483,7 +483,7 @@
                     <button type="button" class="lookup-option" ${available <= 0 ? 'disabled' : ''} role="option" aria-selected="false" data-barcode="${escapeHtml(item.barcode)}">
                         <span class="lookup-option-main">
                             <strong>${escapeHtml(item.product)}</strong>
-                            <span class="help-text">${[item.color, item.print ? `Принт: ${item.print}` : "", item.size].filter(Boolean).map(escapeHtml).join(" · ")} · ${formatMoney(item.price)} ${escapeHtml(currencyCode)}</span>
+                            <span class="help-text">${variantSummary(item).outerHTML} · ${formatMoney(item.price)} ${escapeHtml(currencyCode)}</span>
                         </span>
                         <span class="badge ${badgeClass}">${escapeHtml(stockLabel)}</span>
                         ${available > 0 ? '<span class="lookup-option-action">Добавить в корзину</span>' : ''}
@@ -1040,7 +1040,7 @@
                     }
                     return `
                         <tr data-cart-item="1">
-                            <td class="pos-product-cell"><strong>${escapeHtml(item.product)}</strong><div class="help-text">${[item.color, item.print ? `Принт: ${item.print}` : "", item.size].filter(Boolean).map(escapeHtml).join(" · ")}</div></td>
+                            <td class="pos-product-cell"><strong>${escapeHtml(item.product)}</strong><div class="help-text">${variantSummary(item).outerHTML}</div></td>
                             <td>${formatMoney(item.price)} ${escapeHtml(currencyCode)}</td>
                             <td>
                                 <div class="inline cart-qty">

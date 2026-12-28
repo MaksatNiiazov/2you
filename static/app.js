@@ -61,3 +61,22 @@
     }
   });
 })();
+
+// Build labels with text nodes so product data stays plain text in search results.
+window.variantBadge = function (kind, value) {
+  const badge = document.createElement('span');
+  badge.className = 'variant-' + kind;
+  badge.textContent = value || '—';
+  return badge;
+};
+
+window.variantSummary = function (item) {
+  const group = document.createElement('span');
+  group.className = 'variant-summary';
+  if (item.color) group.append(variantBadge('color', item.color));
+  const pattern = item.pattern || item.print;
+  if (pattern) group.append((item.color ? ' · ' : '') + pattern);
+  if (item.size) group.append(' ', variantBadge('size', item.size));
+  if (!group.childNodes.length) group.textContent = 'Без дополнительных характеристик';
+  return group;
+};
