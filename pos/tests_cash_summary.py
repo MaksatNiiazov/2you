@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from audit.models import AuditLog, StockMovement
-from pos.cash_services import cash_summary, set_auto_reset
+from pos.cash_services import cash_summary, initialize_daily_cash, set_auto_reset
 from pos.models import CashDrawer, CashReset
 from pos.services import cancel_receipt
 from pos.tests_services import PosFixture
@@ -77,6 +77,22 @@ class DailyCashTests(PosFixture, TestCase):
         self.assertEqual(AuditLog.objects.filter(action="pos.cash.reset").count(), 1)
         self.assertEqual(AuditLog.objects.filter(action="pos.cash.auto_reset").count(), 2)
         self.assertEqual(StockMovement.objects.count(), 2)
+
+    def test_historical_daily_openings_keep_receipts_and_only_count_today(self):
+        now = timezone.now()
+        with patch("django.utils.timezone.now", return_value=now - timedelta(days=2)):
+            self.sale()
+        self.sale(qty=1)
+        self.assertEqual(self.summary(self.today)["expected"], 30)
+        initialize_daily_cash(store=self.store)
+        daily = self.summary(self.today)
+        self.assertTrue(daily["auto_reset"])
+        self.assertEqual((daily["opening"], daily["expected"]), (0, 10))
+        self.assertEqual(self.summary(self.today - timedelta(days=2))["expected"], 20)
+        self.assertEqual(self.summary(self.today - timedelta(days=1))["expected"], 0)
+        with self.assertRaises(ValueError):
+            initialize_daily_cash(store=self.store)
+        self.assertEqual(CashReset.objects.count(), 2)
 
     def test_days_without_visits_are_recorded_separately(self):
         self.sale()

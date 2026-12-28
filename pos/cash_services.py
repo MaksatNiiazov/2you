@@ -118,6 +118,7 @@ def cash_summary(*, store, day, actor):
         "count": sales["count"],
         "average": sales["amount"] / sales["count"] if sales["count"] else Decimal(0),
         "cash": flows["cash"], "card": flows["card"], "qr": flows["online"],
+        "amounts": (flows["cash"], flows["card"], flows["online"]),
         "total": sum(flows.values()), "all_cashiers": all_cashiers,
     }
     if all_cashiers:
@@ -128,3 +129,20 @@ def cash_summary(*, store, day, actor):
             can_configure=user_has_store_permission(actor, store, "admin.access"),
         )
     return result
+
+
+@transaction.atomic
+def initialize_daily_cash(*, store):
+    """One-time admin rollout for a store that collected its cash every night."""
+    drawer, created = CashDrawer.objects.select_for_update().get_or_create(store=store)
+    if not created:
+        raise ValueError("Cash drawer already configured. Existing settings were preserved.")
+    today = timezone.localdate()
+    first = SaleReceipt.objects.filter(store=store).order_by("created_at").values_list("created_at", flat=True).first()
+    drawer.next_reset = timezone.localdate(first) + DAY if first else today + DAY
+    drawer.save(update_fields=["next_reset", "updated_at"])
+    log_action(None, "pos.cash.initialize_daily", drawer, business=store.business,
+               after={"enabled": True, "first_reset": drawer.next_reset.isoformat()},
+               metadata={"store": store.pk, "source": "historical_daily_opening"})
+    _apply_due(drawer, today)
+    return drawer

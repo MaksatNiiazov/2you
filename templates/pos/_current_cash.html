@@ -1,11 +1,16 @@
-<a href="{% url 'pos:history' store.id %}#daily-cash">
-    {% if daily.all_cashiers %}Сегодня{% else %}Мои итоги{% endif %} →
-    <small>на {% now "H:i" %}</small>
+<a class="cash-preview" href="{% url 'pos:history' store.id %}#daily-cash" title="Открыть подробные итоги дня">
+    <span class="cash-headline">
+        <span>{% if daily.all_cashiers %}Выручка сегодня{% else %}Моя выручка{% endif %} <time>{% now "H:i" %}</time></span>
+        <strong>{{ daily.total|floatformat:"-2g" }} сом</strong>
+        <small>Продаж <b>{{ daily.count }}</b> · Средний чек <b>{{ daily.average|floatformat:"-2g" }} сом</b></small>
+    </span>
+    {% include "pos/_tenders.html" %}
+    {% if daily.all_cashiers %}
+        <span class="cash-balance">
+            <span>В кассе наличными</span>
+            <strong>{{ daily.expected|floatformat:"-2g" }} сом</strong>
+            <small>На начало дня {{ daily.opening|floatformat:"-2g" }} сом</small>
+        </span>
+    {% endif %}
+    <span class="cash-arrow" aria-hidden="true"></span>
 </a>
-<div>Продаж<strong>{{ daily.count }}</strong></div>
-<div>Выручка<strong>{{ daily.total|floatformat:"-2g" }} сом</strong></div>
-<div title="Средняя сумма продажи без отмен, до возвратов">Средний чек<strong>{{ daily.average|floatformat:"-2g" }} сом</strong></div>
-<div>Наличные<strong>{{ daily.cash|floatformat:"-2g" }} сом</strong></div>
-<div>Карта<strong>{{ daily.card|floatformat:"-2g" }} сом</strong></div>
-<div>QR / онлайн<strong>{{ daily.qr|floatformat:"-2g" }} сом</strong></div>
-{% if daily.all_cashiers %}<div>В кассе наличными<strong>{{ daily.expected|floatformat:"-2g" }} сом</strong></div>{% endif %}

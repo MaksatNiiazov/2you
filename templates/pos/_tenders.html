@@ -1,0 +1,12 @@
+<span class="tender-mix">
+    <span class="tender-labels">
+        <span><span>Наличные</span><b>{{ daily.cash|floatformat:"-2g" }} сом</b></span>
+        <span><span>Карта</span><b>{{ daily.card|floatformat:"-2g" }} сом</b></span>
+        <span><span>QR / онлайн</span><b>{{ daily.qr|floatformat:"-2g" }} сом</b></span>
+    </span>
+    {% if daily.cash >= 0 and daily.card >= 0 and daily.qr >= 0 %}
+        <span class="tender-ratio" aria-hidden="true">
+            {% for amount in daily.amounts %}<i style="flex-grow:{{ amount|floatformat:'2u' }}"></i>{% endfor %}
+        </span>
+    {% endif %}
+</span>
